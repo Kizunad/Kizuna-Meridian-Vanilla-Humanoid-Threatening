@@ -17,11 +17,13 @@ import dev.kizuna.meridian.technique.server.TechniqueAvailability;
 import dev.kizuna.meridian.technique.server.TechniqueBinder;
 import dev.kizuna.meridian.technique.server.TechniqueState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -40,8 +42,10 @@ import net.minecraft.world.entity.monster.illager.Evoker;
 import net.minecraft.world.entity.monster.illager.Pillager;
 import net.minecraft.world.entity.monster.illager.Vindicator;
 import net.minecraft.world.entity.monster.zombie.Husk;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.schedule.Activity;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -351,7 +355,9 @@ public final class HumanoidBrainGameTest {
 
     @GameTest(maxTicks = SHORT_TIMEOUT, environment = PILLAGER_BATCH)
     public void emptyTablePillagerStillShoots(GameTestHelper context) {
-        // 空学卷表的掠夺者被接管后仍交还原版弩射击，不会呆住。
+        // 空学卷表的掠夺者被接管后仍交还原版弩射击，不会呆住：盯着牛放出一箭就算过，射中当然也算。
+        // 不能只认射中：原版弩在 6 格处瞄的是牛背上沿，约四分之一的箭从背上飞过去钉在后墙上，
+        // 300 刻里五发都飞过去时只认射中就会偶发红，而那时掠夺者照常在射。
         var arena = new Arena(context);
         Pillager pillager = arena.spawn(EntityTypes.PILLAGER, HumanoidTier.WANDERING_QI, "pillager",
                 FAR_SUBJECT_POS);
@@ -359,8 +365,10 @@ public final class HumanoidBrainGameTest {
         Cow target = arena.target(FAR_POS);
         float health = target.getHealth();
         pillager.setTarget(target);
-        arena.await(PILLAGER_TICKS, () -> target.getHealth() < health,
-                () -> "空表掠夺者没有射中目标：" + decisions(pillager), arena::finish);
+        arena.await(PILLAGER_TICKS, () -> target.getHealth() < health
+                        || pillager.getTarget() == target && !arrows(context, pillager).isEmpty(),
+                () -> "空表掠夺者没有朝牛放箭：" + shooting(context, pillager, target) + " / " + decisions(pillager),
+                arena::finish);
     }
 
     @GameTest(maxTicks = LONG_TIMEOUT, environment = SLEEP_BATCH)
@@ -412,6 +420,7 @@ public final class HumanoidBrainGameTest {
         // 召唤物仇恨：不动的唤魔者在 6 格外的平地上，它的两只恼鬼贴身咬真炁村民；
         // 村民的主对手一直是唤魔者，不换成贴身的恼鬼。唤魔者走得到，所以恼鬼贴身也不顺手打。
         var arena = new Arena(context);
+        arena.tickAround();
         Villager villager = arena.spawn(EntityTypes.VILLAGER, HumanoidTier.TRUE_QI, "summon-villager",
                 FAR_SUBJECT_POS);
         Evoker evoker = arena.spawnUnborn(EntityTypes.EVOKER, "summon-evoker", FAR_POS);
@@ -705,6 +714,43 @@ public final class HumanoidBrainGameTest {
         return !log.isEmpty() && log.get(log.size() - 1).decision().action() == action;
     }
 
+    private static String shooting(GameTestHelper context, Pillager pillager, Cow cow) {
+        // 偶发红过几次，失败信息只有决策；这里补上射没射、箭落在哪、牛挨没挨、弩的状态和当时盯着谁，
+        // 下次红了能直接看出卡在哪一步。坐标相对结构原点（GameTestHelper.relativePos 对不旋转的用例会取反，不用它）。
+        BlockPos origin = context.absolutePos(BlockPos.ZERO);
+        var arrows = arrows(context, pillager).stream()
+                .map(arrow -> local(origin, arrow.position())
+                        + String.format(Locale.ROOT, "速%.2f", arrow.getDeltaMovement().length()))
+                .toList();
+        LivingEntity aimed = pillager.getTarget();
+        String target = "无";
+        if (aimed != null) {
+            target = aimed == cow ? "牛" : aimed.getType().toShortString();
+            target += String.format(Locale.ROOT, " %.1f 格 看得见=%s", pillager.distanceTo(aimed),
+                    pillager.hasLineOfSight(aimed));
+        }
+        var lastDamage = cow.getLastDamageSource();
+        ItemStack main = pillager.getMainHandItem();
+        return "区块内偏移 (" + Math.floorMod(origin.getX(), 16) + "," + Math.floorMod(origin.getZ(), 16) + ")"
+                + "，射出 " + arrows.size() + " 支 " + arrows
+                + "，掠夺者 " + local(origin, pillager.position()) + "，牛 " + local(origin, cow.position())
+                + " 身上箭 " + cow.getArrowCount() + " 最近伤害 " + (lastDamage == null ? "无" : lastDamage.getMsgId())
+                + "，主手 " + main.getItem() + "，上弦中=" + pillager.isChargingCrossbow()
+                + "，已上弦=" + CrossbowItem.isCharged(main) + "，目标 " + target;
+    }
+
+    private static List<AbstractArrow> arrows(GameTestHelper context, Pillager pillager) {
+        // 掠夺者自己射出、还留在场上的箭；射中的箭当场消失，牛的血量会先变。
+        return context.getLevel().getEntitiesOfClass(AbstractArrow.class,
+                pillager.getBoundingBox().inflate(HumanoidBrain.config().threat().forgetDistance()),
+                arrow -> arrow.getOwner() == pillager);
+    }
+
+    private static String local(BlockPos origin, Vec3 position) {
+        return String.format(Locale.ROOT, "(%.1f,%.1f,%.1f)", position.x - origin.getX(), position.y - origin.getY(),
+                position.z - origin.getZ());
+    }
+
     private static String decisions(Mob mob) {
         // 失败信息里列出最近的决策与理由。
         return HumanoidBrain.decisions(mob.getUUID()).stream()
@@ -951,6 +997,26 @@ public final class HumanoidBrainGameTest {
             cow.setHealth((float) TARGET_HEALTH);
             spawned.add(cow);
             return cow;
+        }
+
+        void tickAround() {
+            // GameTest 只强制加载结构所在的区块，相邻区块只加载、不推进实体刻。恼鬼不受屏障阻挡，随机游走飞出场地、
+            // 进了相邻区块就停住，再也飞不回来；两只都停住，村民就一直没被咬。给结构四周一圈区块加票，收场只释放本用例新加的。
+            var level = context.getLevel();
+            AABB bounds = context.getBounds();
+            int minX = SectionPos.blockToSectionCoord(Mth.floor(bounds.minX)) - 1;
+            int maxX = SectionPos.blockToSectionCoord(Mth.floor(bounds.maxX)) + 1;
+            int minZ = SectionPos.blockToSectionCoord(Mth.floor(bounds.minZ)) - 1;
+            int maxZ = SectionPos.blockToSectionCoord(Mth.floor(bounds.maxZ)) + 1;
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    if (level.setChunkForced(x, z, true /* forced */)) {
+                        int chunkX = x;
+                        int chunkZ = z;
+                        onFinish(() -> level.setChunkForced(chunkX, chunkZ, false /* forced */));
+                    }
+                }
+            }
         }
 
         void onFinish(Runnable cleanup) {

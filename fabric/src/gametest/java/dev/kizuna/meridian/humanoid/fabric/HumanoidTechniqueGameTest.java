@@ -20,6 +20,8 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastRequest;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Impulse;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ImpulseDirection;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.PresentationAction;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.PresentationIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Quantity;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueFailure;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueHostRequest;
@@ -457,6 +459,36 @@ public final class HumanoidTechniqueGameTest {
                     && play.getEntityId() == entityId && play.hasStartTick();
         });
         context.assertTrue(requested, "功法没有下发对应 PA 请求：" + expected);
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT, environment = TECHNIQUE_BATCH)
+    public void undeliveredPresentationSendsNoPaRequest(GameTestHelper context) {
+        // 目录写了表现、PA 索引里还没有这段动作的不登记也不下发，客户端就不会逐次报 ANIMATION_NOT_FOUND；
+        // 已交付的破门叩门照常下发。未交付的用一个永远不会进 PA 索引的 ID，不拿真实目录里的式：
+        // 那几段（尸修的纵、猪灵的服金和铸金）补进 PA 以后这条用例不该跟着变。
+        Vindicator mob = prepared(context);
+        var presentation = new HumanoidTechniquePresentation();
+        presentation.apply(mob, presentationIntent(context, "meridian_humanoid_test:never_delivered"));
+        context.assertTrue(MobAnimationServer.snapshot(mob).isEmpty(),
+                "未交付的动作下发了 PA 请求：" + MobAnimationServer.snapshot(mob));
+        presentation.apply(mob, presentationIntent(context, "meridian_door_breaker:door_breaker_knock"));
+        boolean played = MobAnimationServer.snapshot(mob).stream()
+                .anyMatch(request -> request.getPlay().getAnimationId().equals("door_breaker_knock"));
+        context.assertTrue(played, "已交付的叩门没有下发 PA 请求：" + MobAnimationServer.snapshot(mob));
+        presentation.stopAll(mob);
+        mob.discard();
+        context.succeed();
+    }
+
+    private static EffectIntent presentationIntent(GameTestHelper context, String presentation) {
+        // 按权威时钟当刻起播，不带迟到。
+        long nowMillis = context.getLevel().getServer().overworld().getGameTime() * MILLIS_PER_TICK;
+        return EffectIntent.newBuilder()
+                .setCastId("presentation/" + presentation)
+                .setEffectId("presentation/" + presentation)
+                .setScheduledMillis(nowMillis)
+                .setPresentation(PresentationIntent.newBuilder().setId(presentation).setAction(PresentationAction.START))
+                .build();
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT, environment = TECHNIQUE_BATCH)

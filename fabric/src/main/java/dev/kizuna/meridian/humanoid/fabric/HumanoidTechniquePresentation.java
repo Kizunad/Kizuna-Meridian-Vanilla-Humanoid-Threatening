@@ -54,6 +54,11 @@ final class HumanoidTechniquePresentation {
         var direction = new HumanTechniqueAnimations.Direction(entity.getYRot(), input.getX(), input.getZ());
         CastHand hand = effect.getSelectedHand() == Hand.OFF_HAND ? CastHand.OFF : CastHand.MAIN;
         String animation = HumanTechniqueAnimations.resolve(id, direction, hand);
+        if (!MobAnimationServer.hasAnimation(animation)) {
+            // 目录里写了表现、PA 还没交付这段动作的不发请求（11-29 查到时有尸修的纵、猪灵的服金和铸金）：客户端没有这段，
+            // 每次施放都会报 ANIMATION_NOT_FOUND。和玩家那边只播已交付动作是同一条规则，补进 PA 索引后自动开始播。
+            return;
+        }
         var playback = playback(entity, effect);
         MobAnimationServer.playFrom(entity, animation, playback.startTick(), playback.rate());
         playing.put(key, animation);
