@@ -9,6 +9,7 @@ import dev.kizuna.meridian.humanoid.server.StrikeGeometry;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLeaps;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.AiRole;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BindingOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Hand;
@@ -229,7 +230,8 @@ final class HumanoidRepertoires {
         double distance = opponent.map(target -> HumanoidMotion.distance(mob, target.entity())).orElse(0.0);
         var situation = new TechniqueSelector.Situation(body.settledAt().elapsedMillis(),
                 Math.min(1, body.partHpRatio()), HumanoidFighters.qiRatio(body), distance,
-                TechniqueSelector.TargetState.ENGAGED, HumanoidFighters.unhurtLegForceNewtons(body));
+                TechniqueSelector.TargetState.ENGAGED, HumanoidFighters.unhurtLegForceNewtons(body),
+                TechniqueWeaponLengths.of(mob.getMainHandItem()));
         Map<TechniqueReference, BindingOutcome> bindings = ready.stream()
                 .collect(Collectors.toMap(entry -> entry.known().getTechnique(), Ready::binding));
         var availability = new TechniqueSelector.Availability(bindings, bindings.keySet(),
@@ -407,19 +409,21 @@ final class HumanoidRepertoires {
             long stagger = interruptible.flatMap(target -> first.weapon()
                     .map(weapon -> staggerMillis(source, entry, weapon, target))).orElse(0L);
             result.add(new Repertoire.Strike(entry.definition().getId(), first.millis(),
-                    startDistance(first), stagger));
+                    startDistance(first, TechniqueWeaponLengths.of(source.mob().getMainHandItem())), stagger));
         }
         return result;
     }
 
-    private static double startDistance(FirstStrike first) {
+    private static double startDistance(FirstStrike first, double weaponLength) {
         // 目录里近身式的判定距离和玩家近战一样是三格上下，生物隔这么远起手，看着是隔空打中人。
         // 生物走到配置的距离以内才起手，腿法的距离比兵器拳掌远一点；判定距离本身不动，远射的式照目录。
+        // 持兵器的那一下和判定一样，再加上手上兵器的长度：拿剑的站在剑尖够得着的地方出招。
         var tactics = HumanoidBrain.config().response().tactics();
         return switch (first.kind()) {
             case RANGED -> first.distance();
             case KICK -> Math.min(first.distance(), tactics.kickStartDistance());
-            case CLOSE -> Math.min(first.distance(), tactics.strikeStartDistance());
+            case CLOSE -> Math.min(first.distance(), tactics.strikeStartDistance())
+                    + (first.weapon().isPresent() ? weaponLength : 0);
         };
     }
 

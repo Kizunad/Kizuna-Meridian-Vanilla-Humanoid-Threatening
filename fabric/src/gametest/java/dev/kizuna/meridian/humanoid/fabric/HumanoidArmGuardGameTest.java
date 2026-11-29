@@ -42,6 +42,8 @@ public final class HumanoidArmGuardGameTest {
     private static final int RECOVERY_TICKS = 6;
     private static final int REST_TICKS = 20;
     private static final double ENTER = 3.5;
+    /** 近身感知 3.5 格之外、加上铁剑 1 格之内。 */
+    private static final double SWORD_APPROACH = 4;
     private static final double EXIT = 4;
     private static final double OUTSIDE = 4.25;
     private static final double ARCHER_DISTANCE = 24;
@@ -244,6 +246,19 @@ public final class HumanoidArmGuardGameTest {
             context.assertTrue(revision == snapshot.revision(), "举盾写入通用格挡费用");
             context.succeed();
         });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = TIMEOUT)
+    public void heldSwordWidensTheMeleeApproach(GameTestHelper context) {
+        // 近身感知加上对面手上兵器的长度：同在 4 格处挥手，空手不算近身来袭，拿剑算。
+        var scene = new Scene(context, EntityTypes.VILLAGER, HumanoidTier.MORTAL, LOW_ROLL);
+        var rules = HumanoidBrain.config().threat().guard();
+        scene.melee(SWORD_APPROACH);
+        context.assertTrue(HumanoidGuardThreat.find(scene.mob, null, rules) == null, "空手在近身感知范围外仍算来袭");
+        scene.source.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        scene.source.swing(InteractionHand.MAIN_HAND);
+        context.assertTrue(HumanoidGuardThreat.find(scene.mob, null, rules) != null, "拿剑在剑尖够得着的地方不算来袭");
+        context.succeed();
     }
 
     @GameTest(structure = ARENA, maxTicks = TIMEOUT)

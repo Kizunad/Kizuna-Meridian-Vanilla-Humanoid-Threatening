@@ -2,6 +2,7 @@ package dev.kizuna.meridian.humanoid.fabric;
 
 import dev.kizuna.meridian.humanoid.server.GuardResponse;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastPhase;
 import dev.kizuna.meridian.technique.server.TechniqueForecasts;
 import dev.kizuna.meridian.technique.server.TechniqueService;
@@ -19,7 +20,8 @@ record HumanoidGuardThreat(LivingEntity source, Kind kind) {
     enum Kind { MELEE, DRAW }
 
     static HumanoidGuardThreat find(Mob mob, HumanoidGuardThreat previous, GuardResponse rules) {
-        if (previous != null && previous.present(mob, rules, rules.range().meleeExit())) {
+        double held = previous == null ? 0 : weaponLength(previous.source());
+        if (previous != null && previous.present(mob, rules, rules.range().meleeExit() + held)) {
             return previous;
         }
         var target = mob.getTarget();
@@ -52,7 +54,7 @@ record HumanoidGuardThreat(LivingEntity source, Kind kind) {
             kind = Kind.DRAW;
         }
         var threat = new HumanoidGuardThreat(source, kind);
-        if (threat.present(mob, rules, rules.range().meleeEnter())) {
+        if (threat.present(mob, rules, rules.range().meleeEnter() + weaponLength(source))) {
             return threat;
         }
         return null;
@@ -116,7 +118,14 @@ record HumanoidGuardThreat(LivingEntity source, Kind kind) {
         if (!source.isAlive() || source.isRemoved() || source.level() != mob.level()) {
             return false;
         }
-        return kind == Kind.DRAW || mob.distanceToSqr(source) > range.meleeExit() * range.meleeExit();
+        double exit = range.meleeExit() + weaponLength(source);
+        return kind == Kind.DRAW || mob.distanceToSqr(source) > exit * exit;
+    }
+
+    private static double weaponLength(LivingEntity source) {
+        // 近身的感知范围和对面的打击一样，加上它手上兵器的长度；两手都拿着时按长的那把算。
+        return Math.max(TechniqueWeaponLengths.of(source.getMainHandItem()),
+                TechniqueWeaponLengths.of(source.getOffhandItem()));
     }
 
     private static GuardRules.Direction horizontal(Vec3 vector) {

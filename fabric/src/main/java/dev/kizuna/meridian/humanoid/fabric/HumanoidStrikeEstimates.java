@@ -7,6 +7,7 @@ import dev.kizuna.meridian.humanoid.server.StrikeGeometry;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.HealthTarget;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageKind;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWorldEffects;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ActiveCast;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Hand;
@@ -162,10 +163,10 @@ final class HumanoidStrikeEstimates {
     }
 
     private static StrikeGeometry.Sector sector(LivingEntity caster, WeaponStrike strike) {
-        // 朝向为施放者 yaw 加目录朝向偏移。
+        // 朝向为施放者 yaw 加目录朝向偏移；距离和功法库的判定一样加上施放者手上兵器的长度。
         double facing = caster.getYRot() + strike.getFacingOffset().getValue();
-        return new StrikeGeometry.Sector(point(caster.position()), facing, strike.getDistance().getValue(),
-                halfAngle(strike));
+        double reach = TechniqueWeaponLengths.extend(strike, caster.getMainHandItem()).getDistance().getValue();
+        return new StrikeGeometry.Sector(point(caster.position()), facing, reach, halfAngle(strike));
     }
 
     private static double halfAngle(WeaponStrike strike) {

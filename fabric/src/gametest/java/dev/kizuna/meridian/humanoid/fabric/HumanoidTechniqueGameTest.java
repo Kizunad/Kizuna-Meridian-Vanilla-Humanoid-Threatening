@@ -76,6 +76,9 @@ public final class HumanoidTechniqueGameTest {
     private static final double INSIDE_STRIKE_DISTANCE = 1.9;
     private static final double KNOCK_CATALOG_REACH = 3.0;
     private static final double BEYOND_CATALOG_REACH = 3.5;
+    /** 默认兵器长度表里斧的长度：持兵器的式起手距离和判定一样加上它。 */
+    private static final double AXE_LENGTH = 0.7;
+    private static final double REACH_EPSILON = 1e-9;
     private static final String DOOR_ALLOW_BATCH = "meridian_humanoid_test:door_allow";
     private static final String DOOR_DENY_BATCH = "meridian_humanoid_test:door_deny";
     private static final int ORIGIN = 2;
@@ -192,15 +195,16 @@ public final class HumanoidTechniqueGameTest {
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT, environment = TECHNIQUE_BATCH)
     public void closeStrikesStartWithinConfiguredDistance(GameTestHelper context) {
-        // 目录里叩门的判定距离是三格，生物隔三格起手看着是隔空打人：默认配置下走到两格以内才起手；
-        // 配置放宽到目录以上就照目录。判定距离本身和玩家都不经这里。
+        // 目录里叩门的出手距离是三格，生物隔三格起手看着是隔空打人：默认配置下走到两格以内才起手；
+        // 配置放宽到目录以上就照目录。持兵器的那一下和判定一样再加手上兵器的长度：拿铁斧的多出一个斧长。
+        // 叩门要拿斧才学得来，空手不加长度由功法库的兵器长度用例验。
         Vindicator mob = prepared(context);
-        mob.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_AXE));
         HumanoidBrainConfig config = HumanoidBrain.config();
         TacticRules tactics = config.response().tactics();
         context.assertTrue(tactics.strikeStartDistance() == DEFAULT_STRIKE_START, "默认起手距离不是两格");
-        context.assertTrue(startDistance(mob, "knock") == DEFAULT_STRIKE_START,
-                "默认配置下叩门的起手距离不是两格：" + startDistance(mob, "knock"));
+        mob.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_AXE));
+        context.assertTrue(Math.abs(startDistance(mob, "knock") - (DEFAULT_STRIKE_START + AXE_LENGTH)) < REACH_EPSILON,
+                "拿铁斧时叩门的起手距离不是两格加斧长：" + startDistance(mob, "knock"));
         var relaxed = new TacticRules(tactics.reaction(), tactics.safeDistance(), tactics.corneredStandDistance(),
                 BEYOND_CATALOG_REACH, tactics.kickStartDistance());
         var response = new HumanoidBrainConfig.ResponseRules(relaxed, config.response().assaultStandOff(),
@@ -209,8 +213,9 @@ public final class HumanoidTechniqueGameTest {
         HumanoidBrain.configure(new HumanoidBrainConfig(config.schedule(), config.threat(), config.assessment(),
                 response, config.volumes(), config.concurrency()));
         try {
-            context.assertTrue(startDistance(mob, "knock") == KNOCK_CATALOG_REACH,
-                    "配置放宽后叩门没有照目录的三格：" + startDistance(mob, "knock"));
+            double relaxedStart = startDistance(mob, "knock");
+            context.assertTrue(Math.abs(relaxedStart - (KNOCK_CATALOG_REACH + AXE_LENGTH)) < REACH_EPSILON,
+                    "配置放宽后拿铁斧的叩门没有照目录的三格加斧长：" + relaxedStart);
         } finally {
             HumanoidBrain.configure(config);
         }

@@ -26,6 +26,8 @@ public final class HumanoidLeapEstimateTest {
     private static final double LANDING_DISTANCE = 7;
     private static final double STRIKE_REACH = 2;
     private static final double SLOW_RETREAT_PER_TICK = 0.05;
+    /** 落地时（600 ms）还在起手范围、到落地后那一击（800 ms）已经走出范围的退速。 */
+    private static final double ESCAPING_RETREAT_PER_TICK = 0.07;
     private static final double RETREAT_PER_TICK = 0.2;
     private static final double TOLERANCE = 1e-9;
     private static final Vec3 START = new Vec3(0, 0, 1);
@@ -75,6 +77,16 @@ public final class HumanoidLeapEstimateTest {
         Vec3 position = new Vec3(0, 0, TARGET_DISTANCE);
         assertFalse("落地时对方已离开起手范围却仍被接受",
                 HumanoidActions.landingStrikeInRange(plan(), definition, position, VELOCITY_PER_TICK));
+    }
+
+    @Test
+    public void midAirFirstHitChecksTheFirstHitAfterLanding() {
+        // 首击 450 ms 在空中，落地后的第一击在 800 ms：那时目标已退出落点的起手范围。
+        var definition = hits(KNOCK_FIRST_HIT_MILLIS, KNOCK_SECOND_HIT_MILLIS);
+        Vec3 position = new Vec3(0, 0, TARGET_DISTANCE);
+        Vec3 velocity = new Vec3(0, 0, ESCAPING_RETREAT_PER_TICK);
+        assertFalse("落地后的那一击已够不着却仍被接受",
+                HumanoidActions.landingStrikeInRange(plan(), definition, position, velocity));
     }
 
     @Test

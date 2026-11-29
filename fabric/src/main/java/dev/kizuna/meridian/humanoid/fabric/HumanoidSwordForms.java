@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import dev.kizuna.meridian.core.BodySnapshot;
 import dev.kizuna.meridian.humanoid.server.HumanoidTier;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastPhase;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastRequest;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueProgress;
@@ -139,7 +140,8 @@ public final class HumanoidSwordForms {
                     .flatMap(definition -> definition.getEffectsList().stream())
                     .map(effect -> effect.getWeaponStrike())
                     .filter(strike -> strike.hasSplash())
-                    .anyMatch(strike -> TechniqueWorldTargets.inStrikeSector(caster, target, strike));
+                    .anyMatch(strike -> TechniqueWorldTargets.inStrikeSector(caster, target,
+                            TechniqueWeaponLengths.extend(strike, caster.getMainHandItem())));
         }
         String form = reference.getId().substring(PREFIX.length());
         if (form.equals("molten_flow")) {

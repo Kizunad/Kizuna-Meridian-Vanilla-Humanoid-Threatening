@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.fabric;
 import dev.kizuna.meridian.core.BodySnapshot;
 import dev.kizuna.meridian.human.protocol.pb.ControlMessages.ControlRequest;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BindingOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Hand;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TargetDistanceBand;
@@ -40,7 +41,8 @@ final class HumanoidPlayerTechniques {
         var availability = new TechniqueSelector.Availability(bindings, bindings.keySet(), progress.getCooldownsMap());
         var situation = new TechniqueSelector.Situation(body.settledAt().elapsedMillis(),
                 Math.min(1, body.partHpRatio()), HumanoidFighters.qiRatio(body), player.distanceTo(target),
-                TechniqueSelector.TargetState.ENGAGED, HumanoidFighters.unhurtLegForceNewtons(body));
+                TechniqueSelector.TargetState.ENGAGED, HumanoidFighters.unhurtLegForceNewtons(body),
+                TechniqueWeaponLengths.of(player.getMainHandItem()));
         var combat = new TechniqueSelector.CombatContext(Set.of(), progress, Optional.of(target(player, target)));
         var context = new TechniqueSelector.Context(registry, situation, availability, combat);
         long seed = player.getUUID().getLeastSignificantBits() ^ input.getSequence();

@@ -9,6 +9,7 @@ import dev.kizuna.meridian.humanoid.server.Repertoire;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLeaps;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastRequest;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HorizontalDirection;
@@ -23,6 +24,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalLong;
 import java.util.UUID;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
@@ -340,7 +342,7 @@ final class HumanoidActions {
         var situation = turn.readout().context().situation();
         var adjustedSituation = new TechniqueSelector.Situation(situation.nowMillis(), situation.selfHpRatio(),
                 situation.selfQiRatio(), expectedDistance, situation.targetState(),
-                situation.effectiveLegForceNewtons());
+                situation.effectiveLegForceNewtons(), situation.weaponLengthMeters());
         var adjustedContext = new TechniqueSelector.Context(turn.readout().context().registry(), adjustedSituation,
                 turn.readout().context().availability(), turn.readout().context().combat());
         return chooseStrike(turn, adjustedContext);
@@ -383,20 +385,22 @@ final class HumanoidActions {
 
     static boolean landingStrikeInRange(LeapPlan plan, TechniqueDefinition definition,
                                          Vec3 targetPosition, Vec3 velocityPerTick) {
-        // 起跳和起手同时发生；先确认落地时或之后还有打击，再核对目标是否仍在落点的起手范围。
+        // 起跳和起手同时发生；先找落地时或之后的第一击，再核对那一刻目标是否仍在落点的起手范围。
+        // 首击在空中出手时，落点要核对的是落地后的那一击，目标在这段时间里还在走。
         var preview = plan.preview();
         long flightMillis = preview.flightMillis();
-        boolean hitAtOrAfterLanding = definition.getEffectsList().stream()
+        OptionalLong landedHitMillis = definition.getEffectsList().stream()
                 .filter(effect -> effect.getAtMillis() >= flightMillis)
-                .anyMatch(effect -> switch (effect.getOperationCase()) {
+                .filter(effect -> switch (effect.getOperationCase()) {
                     case WEAPON_STRIKE, LEG_STRIKE, LIMB_STRIKE, GRAPPLE, LAUNCH_PROJECTILE -> true;
                     default -> false;
-                });
-        if (!hitAtOrAfterLanding) {
+                })
+                .mapToLong(effect -> effect.getAtMillis())
+                .min();
+        if (landedHitMillis.isEmpty()) {
             return false;
         }
-        Vec3 predictedTarget = predictedTargetAtLandingOrFirstHit(targetPosition, velocityPerTick,
-                flightMillis, plan.firstHitMillis());
+        Vec3 predictedTarget = predictedTargetPosition(targetPosition, velocityPerTick, landedHitMillis.getAsLong());
         double landingDistance = horizontalDistance(preview.landing(), predictedTarget);
         return landingDistance <= plan.strike().reach() + ASSAULT_LANDING_MARGIN;
     }
