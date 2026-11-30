@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.fabric;
 import dev.kizuna.meridian.human.fabric.HumanLimbStrikes;
 import dev.kizuna.meridian.human.fabric.HumanProjectileEffects;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueDodges;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueMovementSpeed;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWorldEffects;
@@ -112,6 +113,8 @@ final class HumanoidTechniqueEffects {
         } else if (effect.hasMovement()) {
             movement(effect);
         } else if (effect.hasImpulse()) {
+            // 推步之前登记起点，敌方这一击落空时据此裁定有效闪避。
+            TechniqueDodges.stepped(entity, effect);
             if (effect.getImpulse().hasMaximumDistance()) {
                 // 定距短移由共用执行器量距离、记朝向，受阻时取消同一施放此后的打击。
                 world.step(effect, direction(effect));

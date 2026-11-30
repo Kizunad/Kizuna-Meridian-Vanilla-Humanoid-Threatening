@@ -294,6 +294,7 @@ public final class HumanoidTechniqueHost implements TechniqueHostEntrypoint {
     private static void learnVolumes(LivingEntity entity, HumanoidBodyState body) {
         // 按大脑配置的学卷表分配，概率按 UUID 分桶，不改变身体生成器原有随机调用序列；已学的卷再学不变。
         // 档位与生成命令一样从身体快照读回：凡人是游炁境界下一条经脉都没开，查的是凡人档而不是游炁档。
+        // 学完按档位定起始等级，见 HumanoidPracticeLevels。
         var service = TechniqueFabric.service();
         String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
         HumanoidTier tier = HumanoidTier.of(body.snapshot());
@@ -306,6 +307,7 @@ public final class HumanoidTechniqueHost implements TechniqueHostEntrypoint {
                 service.learn(entity.getUUID(), volume);
             }
         }
+        HumanoidPracticeLevels.start(entity, tier);
     }
 
     static boolean knowsRole(LivingEntity entity, AiRole role) {

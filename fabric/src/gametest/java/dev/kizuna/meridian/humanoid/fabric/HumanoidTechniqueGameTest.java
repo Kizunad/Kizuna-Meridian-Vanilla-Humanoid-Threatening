@@ -32,6 +32,7 @@ import dev.kizuna.meridian.technique.server.TechniqueCastEndReason;
 import dev.kizuna.meridian.technique.server.TechniqueCastEnded;
 import dev.kizuna.meridian.technique.server.TechniqueCastTimelines;
 import dev.kizuna.meridian.technique.server.TechniqueHost;
+import dev.kizuna.meridian.technique.server.TechniquePractice;
 import dev.kizuna.meridian.technique.server.TechniqueProtocol;
 import dev.kizuna.meridian.technique.server.TechniqueService;
 import dev.kizuna.meridian.technique.server.TechniqueState;
@@ -102,6 +103,8 @@ public final class HumanoidTechniqueGameTest {
     private static final int RECOVERY_TICKS = 125;
     private static final int TEST_TIMEOUT = 220;
     private static final int UPPER_COUNT = 3;
+    private static final long WANDERING_QI_EXPERIENCE = 300;
+    private static final long TRUE_QI_EXPERIENCE = 900;
     private static final int MIDDLE_COUNT = 6;
     private static final long STAGGER_MILLIS = 200;
     private static final double STAGGER_MOVEMENT = 0.5;
@@ -885,6 +888,42 @@ public final class HumanoidTechniqueGameTest {
             mob.discard();
         }
         context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT, environment = TECHNIQUE_BATCH)
+    public void generatedVindicatorsStartPracticeAtTheirTier(GameTestHelper context) {
+        // 游炁学会的可练式从二级起、真炁从三级起；不开放练级的式没有经验，重新绑定不再改写。
+        Vindicator wandering = generated(context, HumanoidVariant.WANDERING_QI, UUID.randomUUID());
+        HumanoidTechniqueHost.prepare(wandering);
+        assertStartingPractice(context, wandering, WANDERING_QI_EXPERIENCE);
+        Vindicator trueQi = generated(context, HumanoidVariant.TRUE_QI, UUID.randomUUID());
+        HumanoidTechniqueHost.prepare(trueQi);
+        assertStartingPractice(context, trueQi, TRUE_QI_EXPERIENCE);
+        var before = progress(trueQi);
+        HumanoidTechniqueHost.prepare(trueQi);
+        context.assertTrue(progress(trueQi).equals(before), "重复绑定又改了起始等级");
+        wandering.discard();
+        trueQi.discard();
+        context.succeed();
+    }
+
+    private static void assertStartingPractice(GameTestHelper context, Vindicator mob, long expected) {
+        // 按目录判断哪些式开放练级，期望经验写死成该档门槛，倍率表改了这里不跟着变。
+        var registry = TechniqueFabric.service().registry();
+        int practiced = 0;
+        for (var known : progress(mob).getKnownList()) {
+            var definition = registry.find(known.getTechnique()).orElse(null);
+            context.assertTrue(definition != null, "目录里没有已学的式");
+            long experience = TechniquePractice.experience(known);
+            if (TechniquePractice.kind(definition) == TechniquePractice.Kind.NONE) {
+                context.assertTrue(experience == 0, "不可练的式也补了经验：" + known.getTechnique().getId());
+                continue;
+            }
+            practiced++;
+            context.assertTrue(experience == expected,
+                    "起始经验错误：" + known.getTechnique().getId() + " 实际 " + experience + " 应为 " + expected);
+        }
+        context.assertTrue(practiced > 0, "没有可练的式，起始等级没验到");
     }
 
     private static UUID sample(LowerVolume wanted) {
