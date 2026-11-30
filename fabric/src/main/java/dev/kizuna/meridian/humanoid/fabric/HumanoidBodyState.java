@@ -25,6 +25,7 @@ import dev.kizuna.meridian.server.BodyCommandHandler;
 import dev.kizuna.meridian.server.InMemoryBodyStore;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueHostRequest;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueProgress;
+import dev.kizuna.meridian.technique.server.TechniqueBodyCache;
 import dev.kizuna.meridian.technique.server.TechniqueErrors;
 import dev.kizuna.meridian.technique.server.TechniqueHost;
 import dev.kizuna.meridian.technique.server.TechniqueState;
@@ -65,11 +66,12 @@ public final class HumanoidBodyState {
     private Function<BodySnapshot, Optional<TechniqueHost.Submission>> pendingRelease = body -> Optional.empty();
     private String trustedActivityCaller;
     /**
-     * 按已提交身体缓存的协议消息和功法进度。Store 每提交一次命令就换上一份新的不可变快照（版本加一），
-     * 所以只要 Store 里还是 cachedBody / progressBody 这同一份快照，缓存就是当前版本；换了就重算。
+     * 按已提交身体缓存的协议消息和功法进度。Store 每提交一次命令就换上一份新的不可变快照（版本加一）。
+     * 协议消息和交给功法库的快照按身体版本缓存（TechniqueBodyCache）；功法进度只要 Store 里还是
+     * progressBody 这同一份快照就是当前版本，换了就重算。缓存随本对象（一具身体一个 Store）存亡：
+     * 卸载、换维度、读档都换新对象，死亡和复活是提交，版本照样推进。
      */
-    private BodySnapshot cachedBody;
-    private BodyMessages.BodySnapshot cachedMessage;
+    private final TechniqueBodyCache techniqueBody = new TechniqueBodyCache();
     private BodySnapshot progressBody;
     private TechniqueProgress cachedProgress;
     /** 同样按已提交身体缓存：这份身体的寿元在身体时钟的哪一毫秒用完；没有终点时是 NO_LIFESPAN_END。 */
@@ -642,13 +644,13 @@ public final class HumanoidBodyState {
     }
 
     BodyMessages.BodySnapshot snapshot() {
-        // Store 只返回已提交快照；同一份快照的协议消息只转一次，提交换了快照才重转。
-        BodySnapshot body = currentBody();
-        if (body != cachedBody) {
-            cachedMessage = BodyProtobuf.toMessage(body);
-            cachedBody = body;
-        }
-        return cachedMessage;
+        // Store 只返回已提交快照；同一版本的协议消息只转一次，提交推进了版本才重转。
+        return techniqueBody.message(currentBody());
+    }
+
+    BodySnapshot inspectedBody() {
+        // 交给功法库的快照与 snapshot() 的消息同一版本，版本没变就是同一份。
+        return techniqueBody.body(currentBody());
     }
 
     TechniqueProgress techniqueProgress() {

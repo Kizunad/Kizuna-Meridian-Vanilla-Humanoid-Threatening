@@ -30,6 +30,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
@@ -46,6 +47,7 @@ final class HumanoidWorldState {
     private final Set<String> pendingForget = new LinkedHashSet<>();
     private final Set<String> durableForget = new HashSet<>();
     private final DurableStateFile.DirectorySync directorySync;
+    private final Executor writer;
     private Path file;
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().daemon().name("meridian-humanoid-save").factory());
@@ -53,6 +55,8 @@ final class HumanoidWorldState {
     private long savedChanges;
     private long donationChanges;
     private Write submitted;
+    /** 有一份正在写时又来了不等结果的写盘：不排第二份，等这份写完由下一轮 retry 交最新的一份。 */
+    private boolean writeWanted;
 
     private record Write(long version, Set<String> forget, CompletableFuture<Void> done) { }
     private boolean handoffDirty;
@@ -69,7 +73,13 @@ final class HumanoidWorldState {
 
     HumanoidWorldState(DurableStateFile.DirectorySync directorySync) {
         // 保存者仅在完整提交后授权发送遗忘，目录能力不会改变交接顺序。
+        this(directorySync, WRITER);
+    }
+
+    HumanoidWorldState(DurableStateFile.DirectorySync directorySync, Executor writer) {
+        // 写盘线程可由测试换成慢盘；必须单线程按提交顺序执行，较新的一份才不会被较老的覆盖。
         this.directorySync = directorySync;
+        this.writer = writer;
     }
 
     static HumanoidWorldState load(Path file) throws IOException {
@@ -217,10 +227,14 @@ final class HumanoidWorldState {
     void retry() {
         // 每 tick 重发原请求；确认只把记录转成待遗忘，不能先请求对端删除去重保护。
         collectWrite();
+        if (writeWanted && submitted == null && file != null) {
+            // 上一份写完了，补交期间攒下的最新状态。
+            requestWrite(file);
+        }
         if (savedChanges < donationChanges) {
             // 退款来源和终态尚未一起落盘时不向环境发送，写盘失败后下一 tick 仍用原序号重试。
-            if (submitted == null && file != null) {
-                submitWrite(file);
+            if (file != null) {
+                requestWrite(file);
             }
             return;
         }
@@ -236,7 +250,8 @@ final class HumanoidWorldState {
         }
         retryForget();
         if (handoffDirty && file != null) {
-            save(file.toFile());
+            // 交接结果交写盘线程，主线程不等 fsync；写完以后下一轮 retry 才凭它授权遗忘。
+            requestWrite(file);
         }
     }
 
@@ -294,14 +309,40 @@ final class HumanoidWorldState {
             } catch (IOException failure) {
                 throw new CompletionException(failure);
             }
-        }, WRITER);
+        }, writer);
         submitted = new Write(changes, Set.copyOf(pendingForget), done);
         return done;
     }
 
     void saveInBackground(Path path) {
         // 普通世界保存与退场交接共用有序写入，停服和显式 flush 才等待最新提交。
+        requestWrite(path);
+    }
+
+    private void requestWrite(Path path) {
+        // 不等结果的写盘：没有在写的就交一份最新快照；正在写就只记下，同一文件只排最新的一份。
+        collectWrite();
+        if (submitted != null) {
+            if (submitted.version() != changes) {
+                writeWanted = true;
+            }
+            return;
+        }
+        writeWanted = false;
         submitWrite(path);
+    }
+
+    void awaitWrites() {
+        // 停服收尾：等已经交出去的写完，失败照常记日志并保留 dirty。
+        var pending = submitted;
+        if (pending != null) {
+            try {
+                pending.done().join();
+            } catch (CompletionException failure) {
+                // collectWrite 统一记录失败。
+            }
+        }
+        collectWrite();
     }
 
     private void collectWrite() {

@@ -13,6 +13,7 @@ import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefinition;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueProgress;
+import dev.kizuna.meridian.technique.server.TechniqueBodyCache;
 import dev.kizuna.meridian.technique.server.TechniqueState;
 import java.util.OptionalLong;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
@@ -210,6 +211,39 @@ public final class HumanoidBodyCacheGameTest {
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void techniqueInspectFollowsEveryWrite(GameTestHelper context) {
+        // 功法库经进程内 inspect 拿到的身体按版本缓存：补满真元、学一式、受伤、时间流逝每一种写入之后，
+        // 读到的都必须是已提交的那一份、版本往前走了，而且没有一处写入改了身体却没推进版本。
+        Mob mob = spawn(context);
+        long violations = TechniqueBodyCache.violations();
+        HumanoidBodyState body = ((HumanoidEntityAccess) mob).meridian$humanoidBody();
+        long[] revision = {inspectFresh(context, mob, body, "首次查询")};
+        try {
+            DebugQi fill = DebugQi.newBuilder().setMode(DebugQiMode.FILL_LUMENS).build();
+            context.assertTrue(HumanoidHealthHost.debugQi(mob, fill) == FailureCode.FAILURE_CODE_UNSPECIFIED,
+                    "补满真元被拒");
+            revision[0] = inspectAfterWrite(context, mob, body, "补满真元", revision[0]);
+            TechniqueFabric.service().learn(mob.getUUID(), unknownTechnique(body.techniqueProgress()));
+            revision[0] = inspectAfterWrite(context, mob, body, "学一式", revision[0]);
+            mob.hurtServer(context.getLevel(), mob.damageSources().generic(), 1.0f);
+            revision[0] = inspectAfterWrite(context, mob, body, "受伤", revision[0]);
+        } catch (Throwable failure) {
+            mob.discard();
+            throw failure;
+        }
+        context.runAfterDelay(WAIT_TICKS, () -> {
+            try {
+                inspectAfterWrite(context, mob, body, "时间流逝", revision[0]);
+                context.assertTrue(TechniqueBodyCache.violations() == violations,
+                        "有一处写身体没推进版本，缓存记了违约");
+            } finally {
+                mob.discard();
+            }
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void lightClockMatchesSettledBody(GameTestHelper context) {
         // 过几个 tick 以后，轻量时钟报的数要等于随后真正结清得到的身体时钟，而且确实往前走了。
         Mob mob = spawn(context);
@@ -349,6 +383,23 @@ public final class HumanoidBodyCacheGameTest {
             builder.setOrganStates(index, organ);
         }
         return builder.build();
+    }
+
+    private static long inspectAfterWrite(GameTestHelper context, Mob mob, HumanoidBodyState body, String step,
+                                          long previousRevision) {
+        // 写入之后功法库读到的版本必须比写入前新。
+        long revision = inspectFresh(context, mob, body, step);
+        context.assertTrue(revision > previousRevision, step + "以后功法读到的身体版本没有前进");
+        return revision;
+    }
+
+    private static long inspectFresh(GameTestHelper context, Mob mob, HumanoidBodyState body, String step) {
+        // 经功法库的宿主目录查询；交出的快照必须就是 Store 里已提交的那一份。
+        var host = TechniqueFabric.service().statusHost(mob.getUUID());
+        context.assertTrue(host.isPresent(), step + "时功法库找不到宿主");
+        var inspected = host.orElseThrow().inspect().body();
+        context.assertTrue(inspected == body.currentBody(), step + "以后功法读到的不是已提交的身体");
+        return inspected.revision();
     }
 
     private static Mob spawn(GameTestHelper context) {

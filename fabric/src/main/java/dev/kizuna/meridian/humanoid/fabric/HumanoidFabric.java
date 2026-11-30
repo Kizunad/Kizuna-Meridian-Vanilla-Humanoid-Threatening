@@ -131,7 +131,10 @@ public final class HumanoidFabric implements ModInitializer {
     }
 
     private static void stopServer(MinecraftServer server) {
-        // 服务器停止后拒绝健康查询，等待下一次世界接线。
+        // 服务器停止后拒绝健康查询，等待下一次世界接线；停服存盘已等最新一份写完，这里再收一次尾。
+        if (worldState != null) {
+            worldState.awaitWrites();
+        }
         worldState = null;
         volumesChecked = false;
         HumanoidTechniqueHost.clear();

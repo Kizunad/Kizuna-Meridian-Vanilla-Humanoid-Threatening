@@ -23,6 +23,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.function.Function;
 
 import static dev.kizuna.meridian.humanoid.fabric.HumanoidGameTestTicks.DEFAULT_TIMEOUT;
@@ -33,6 +35,9 @@ public final class ReleaseHandoffGameTest {
     private static final double RELEASE_DENSITY = 0.01;
     private static final int LOST_RESPONSE_COUNT = 2;
     private static final int HANDOFF_TICKS = 4;
+    private static final long SLOW_WRITE_MILLIS = 300;
+    private static final long NANOS_PER_MILLI = 1_000_000;
+    private static final int ACK_WAIT_TICKS = 40;
     private static final int CREDIT_WINDOW_TICKS = 600;
     private static final int FORGET_TEST_LIMIT = 750;
     /**
@@ -59,6 +64,7 @@ public final class ReleaseHandoffGameTest {
         sender.retry();
         later(context, () -> {
             sender.retry();
+            sender.awaitWrites();
             context.assertTrue(!sender.isDirty(), "目录不支持导致发送端保存失败");
             var saved = AuditReproSupport.read(file).getCompoundOrEmpty("data");
             context.assertTrue(saved.getListOrEmpty("pending").isEmpty()
@@ -66,6 +72,87 @@ public final class ReleaseHandoffGameTest {
                     "发送端没有持久保存删除与待遗忘 ID");
             context.succeed();
         });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT, environment = "meridian_humanoid_test:handoff_directory_unsupported")
+    public void handoffWriteLeavesServerThreadBeforeDiskFinishes(GameTestHelper context) throws Exception {
+        // 交接确认后的账本写盘交给写盘线程：盘慢时每次 retry 照样立刻返回，确认时 dirty 还留着；
+        // 写完以后文件里是删除原请求、记下待遗忘 ID 的那一份。
+        RegionRelease release = release(context);
+        var slowDisk = Executors.newSingleThreadExecutor();
+        Executor slow = task -> slowDisk.execute(() -> {
+            sleepQuietly(SLOW_WRITE_MILLIS);
+            task.run();
+        });
+        HumanoidWorldState sender = new HumanoidWorldState(DurableStateFile.DirectorySync.UNSUPPORTED, slow);
+        Field pending = HumanoidWorldState.class.getDeclaredField("pending");
+        pending.setAccessible(true /* allowAccess */);
+        @SuppressWarnings("unchecked")
+        List<RegionRelease> queue = (List<RegionRelease>) pending.get(sender);
+        queue.add(release);
+        Path file = Files.createTempDirectory(Path.of("."), "sender-async-").resolve("sender.dat");
+        sender.bind(file);
+        pumpHandoff(context, sender, new HandoffWatch(slowDisk, file), ACK_WAIT_TICKS);
+    }
+
+    /** 慢盘交接用例的观测：每次 retry 最多占了主线程多久，以及有没有见到「已确认、还在写」的状态。 */
+    private static final class HandoffWatch {
+        private final java.util.concurrent.ExecutorService disk;
+        private final Path file;
+        private long maxBlockedMillis;
+        private boolean sawWriteInFlight;
+
+        private HandoffWatch(java.util.concurrent.ExecutorService disk, Path file) {
+            // 慢盘线程在用例结束时关掉。
+            this.disk = disk;
+            this.file = file;
+        }
+    }
+
+    private static void pumpHandoff(GameTestHelper context, HumanoidWorldState sender, HandoffWatch watch,
+                                    int ticksLeft) {
+        // 像服务端那样每 tick retry 一次并计时，直到接收端确认；确认那一刻写盘应当还在写盘线程上。
+        long started = System.nanoTime();
+        sender.retry();
+        watch.maxBlockedMillis = Math.max(watch.maxBlockedMillis, (System.nanoTime() - started) / NANOS_PER_MILLI);
+        boolean acknowledged;
+        try {
+            acknowledged = AuditReproSupport.pending(sender).isEmpty();
+        } catch (java.io.IOException failure) {
+            throw new IllegalStateException("读不了发送端队列：" + failure, failure);
+        }
+        if (!acknowledged && ticksLeft > 0) {
+            context.runAfterDelay(1, () -> pumpHandoff(context, sender, watch, ticksLeft - 1));
+            return;
+        }
+        context.assertTrue(acknowledged, "接收端迟迟没有确认真实释放");
+        watch.sawWriteInFlight = sender.isDirty();
+        // 测试这边等写盘线程写完（GameTest 的 tick 很快，按 tick 数等量不出慢盘的时间）。
+        sender.awaitWrites();
+        watch.disk.shutdown();
+        context.assertTrue(watch.maxBlockedMillis < SLOW_WRITE_MILLIS / 2,
+                "交接写盘仍在主线程等待：retry 最长用了 " + watch.maxBlockedMillis + " ms");
+        context.assertTrue(watch.sawWriteInFlight, "确认以后 dirty 已经清了，写盘没有离开主线程");
+        context.assertTrue(!sender.isDirty(), "写盘线程写完以后仍是 dirty");
+        CompoundTag saved;
+        try {
+            saved = AuditReproSupport.read(watch.file).getCompoundOrEmpty("data");
+        } catch (java.io.IOException failure) {
+            throw new IllegalStateException("读不了发送端账本：" + failure, failure);
+        }
+        context.assertTrue(saved.getListOrEmpty("pending").isEmpty()
+                && saved.getListOrEmpty("pending_forget").size() == 1,
+                "写盘线程没有持久保存删除与待遗忘 ID");
+        context.succeed();
+    }
+
+    private static void sleepQuietly(long millis) {
+        // 模拟慢盘；被打断时恢复中断标记，照常写盘。
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT, environment = "meridian_humanoid_test:handoff_memory")
@@ -219,6 +306,7 @@ public final class ReleaseHandoffGameTest {
         sender.retry();
         later(context, () -> {
             sender.retry();
+            sender.awaitWrites();
             context.assertTrue(AuditReproSupport.pending(sender).isEmpty(), "确认后未转为待遗忘");
             CompoundTag saved = AuditReproSupport.read(file).getCompoundOrEmpty("data");
             context.assertTrue(saved.getListOrEmpty("pending").isEmpty()
@@ -271,10 +359,12 @@ public final class ReleaseHandoffGameTest {
         } finally {
             binding.set(null, delegate);
         }
+        sender.awaitWrites();
         HumanoidWorldState restored = HumanoidWorldState.read(
                 AuditReproSupport.read(file).getCompoundOrEmpty("data"));
         restored.bind(file);
         restored.retry();
+        restored.awaitWrites();
         context.assertTrue(AuditReproSupport.read(file).getCompoundOrEmpty("data")
                 .getListOrEmpty("pending_forget").isEmpty(), "重启重试未回收发送文件");
         context.assertTrue(HumanoidFabric.forgetRelease(release.getReleaseId()), "重复遗忘不幂等");

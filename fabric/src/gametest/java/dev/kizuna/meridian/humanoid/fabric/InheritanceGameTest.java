@@ -11,6 +11,8 @@ import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.QiDensity;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.*;
 import dev.kizuna.meridian.server.BodyExports;
+import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.server.TechniqueBodyCache;
 import dev.kizuna.meridian.vanilla.fabric.VanillaDamageFabric;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,6 +55,39 @@ public final class InheritanceGameTest {
             elder.discard();
         }
         context.succeed();
+    }
+
+    @GameTest(maxTicks = HumanoidGameTestTicks.DEFAULT_TIMEOUT)
+    public void techniqueInspectSeesBodyAfterDonationExport(GameTestHelper context) {
+        // 出资导出不经命令回执，是 Framework 里唯一不由协议核对「版本加一」的写身体入口：
+        // 导出以后功法库经进程内 inspect 读到的必须是新提交的身体、版本前进，缓存不记违约。
+        var elder = elder(context);
+        var donor = new HumanoidDonations(elder.getUUID());
+        long violations = TechniqueBodyCache.violations();
+        try (var student = CrisisTestPlayer.create(context)) {
+            var player = student.player();
+            UUID operation = UUID.randomUUID();
+            HumanInheritance.preview(player, operation, donor).orElseThrow();
+            var state = ((HumanoidEntityAccess) elder).meridian$humanoidBody();
+            long before = inspectedRevision(context, elder, state);
+            await(context, HumanInheritance.accept(player, operation, donor)).orElseThrow();
+            long after = inspectedRevision(context, elder, state);
+            context.assertTrue(after > before, "出资导出以后功法读到的身体版本没有前进");
+            context.assertTrue(TechniqueBodyCache.violations() == violations,
+                    "出资导出改了身体却没推进版本，缓存记了违约");
+        } finally {
+            elder.discard();
+        }
+        context.succeed();
+    }
+
+    private static long inspectedRevision(GameTestHelper context, Mob elder, HumanoidBodyState state) {
+        // 经功法库的宿主目录查询；交出的快照必须就是 Store 里已提交的那一份。
+        var host = TechniqueFabric.service().statusHost(elder.getUUID());
+        context.assertTrue(host.isPresent(), "功法库找不到老人的宿主");
+        var inspected = host.orElseThrow().inspect().body();
+        context.assertTrue(inspected == state.currentBody(), "功法读到的不是老人已提交的身体");
+        return inspected.revision();
     }
 
     @GameTest(maxTicks = HumanoidGameTestTicks.DEFAULT_TIMEOUT)
