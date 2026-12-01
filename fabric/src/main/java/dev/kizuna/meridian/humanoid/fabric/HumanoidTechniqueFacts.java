@@ -14,9 +14,18 @@ final class HumanoidTechniqueFacts {
         return TechniqueHostFacts.newBuilder()
                 .setGrounded(entity.onGround())
                 .setInWater(entity.isInWater())
-                .setClimbing(entity.onClimbable())
+                .setClimbing(climbing(entity))
                 .setRiding(entity.isPassenger())
                 .setGliding(entity.isFallFlying())
                 .build();
+    }
+
+    /**
+     * 攀爬要读脚下方块。区块卸载时原版在 DistanceManager.runAllUpdates 里逐个降级区块并发实体卸载回调，
+     * 功法框架在回调里收掉出招中的施放、再采集一次事实；这时脚下区块已不就绪，读方块会同步再跑一遍
+     * runAllUpdates，清空外层正在遍历的集合，服务器崩在 ReferenceOpenHashSet 上。不就绪就不读，按没在攀爬报。
+     */
+    private static boolean climbing(LivingEntity entity) {
+        return entity.level().hasChunkAt(entity.blockPosition()) && entity.onClimbable();
     }
 }

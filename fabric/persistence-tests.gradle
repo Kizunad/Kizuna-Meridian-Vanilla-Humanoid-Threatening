@@ -5,7 +5,7 @@ def reproClasses = [
                'SpeciesHookGameTest', 'HumanoidWitchBrewGameTest',
                'HumanoidWitchDecisionGameTest', 'HumanoidWitchLifecycleGameTest', 'HumanoidWitchRaidGameTest',
                'HumanoidWitchVanillaGameTest',
-               'HumanoidTechniqueGameTest', 'HumanoidLeapEstimateGameTest',
+               'HumanoidTechniqueGameTest', 'HumanoidTechniqueFactsGameTest', 'HumanoidLeapEstimateGameTest',
                'HumanoidBrainGameTest', 'HumanoidSpawnGameTest', 'BirthVolumeGameTest', 'BirthEquipmentGameTest',
                'HumanoidDebugQiGameTest', 'HumanoidAuditReproGameTest', 'ReleaseHandoffGameTest',
                'HumanoidPeddlerGameTest', 'HumanoidLimbStrikeGameTest', 'HumanoidTierTagGameTest',
