@@ -12,3 +12,14 @@ python3 "scripts/check_docs.py"
 ```
 
 实现范围和当前 7 种生人清单见 [TODO.md](TODO.md)。计划文档位于 [docs/wiki/Implementation-Plan.md](docs/wiki/Implementation-Plan.md)；其他模组登记自己的类人物种见 [docs/wiki/Species-Registration.md](docs/wiki/Species-Registration.md)。修为招敌（风声、征兆、来犯、记仇的人）见 [docs/wiki/Crisis.md](docs/wiki/Crisis.md)。编译不再需要预先构建 Human 的 shared/server JAR；GameTest 与开发客户端仍需相邻仓库先构建各自的安装 JAR。
+
+## 构建与测试
+
+不需要维护者用的 kz 脚本。装好 JDK 25，把 [Kizuna-Meridian-Mod-Framework](https://github.com/Kizunad/Kizuna-Meridian-Mod-Framework) 和本仓克隆到同一个目录，在本仓目录运行：
+
+```sh
+python3 ../Kizuna-Meridian-Mod-Framework/scripts/siblings.py
+./gradlew test
+```
+
+`siblings.py` 克隆缺的兄弟仓，并编好编译时要读的别的仓 JAR。GameTest、客户端验收和提 PR 的约定见[参与开发](https://github.com/Kizunad/Kizuna-Meridian-Mod-Framework/blob/main/CONTRIBUTING.md)。
