@@ -64,6 +64,20 @@ public class HumanoidSpeciesRegistrationTest {
         assertEquals(HumanoidDeathRule.HUMAN, species.definition().orElseThrow().deathRule());
         assertEquals(HumanoidTier.TRUE_QI, species.definition().orElseThrow().defaultTier());
         assertTrue(species.brainManaged());
+        assertTrue(species.countsAsLiving());
+    }
+
+    @Test
+    public void livingFalseKeepsTheBrainButLeavesTheLivingCount() {
+        // 骷髅、傀儡这类：大脑照常接管，只是不算生人。
+        String id = "registration_test:bones";
+        String row = entry(PLAIN_ENTRY, id).replace("default_tier = \"true_qi\"\n",
+                "default_tier = \"true_qi\"\nliving = false\n");
+        HumanoidSpecies species = HumanoidSpeciesDefinitions.registerAll(row).get(0);
+        assertTrue(species.brainManaged());
+        assertFalse(species.countsAsLiving());
+        assertEquals(HumanoidSpeciesDefinition.Standing.NOT_LIVING,
+                species.definition().orElseThrow().control().standing());
     }
 
     @Test
@@ -73,6 +87,7 @@ public class HumanoidSpeciesRegistrationTest {
         for (HumanoidSpecies species : HumanoidSpecies.values()) {
             assertTrue(species.definition().isEmpty());
             assertTrue(species.brainManaged());
+            assertTrue(species.countsAsLiving());
             assertSame(species, HumanoidSpecies.fromEntityId(species.entityId()).orElseThrow());
         }
         assertEquals("VINDICATOR", HumanoidSpecies.VINDICATOR.name());
@@ -90,6 +105,7 @@ public class HumanoidSpeciesRegistrationTest {
                 "非人体模板", entry(PLAIN_ENTRY, fresh).replace("human:adult", "human:child"),
                 "未知字段", entry(PLAIN_ENTRY, fresh).replace("template", "unknown = 1\ntemplate"),
                 "brain 非布尔", entry(DUMMY_ENTRY, fresh).replace("brain = false", "brain = \"off\""),
+                "living 非布尔", entry(DUMMY_ENTRY, fresh).replace("brain = false", "living = \"no\""),
                 "无命名空间", entry(PLAIN_ENTRY, "dummy"),
                 "覆盖内置", entry(PLAIN_ENTRY, HumanoidSpecies.VILLAGER.entityId()),
                 "重复登记", entry(PLAIN_ENTRY, fresh) + entry(PLAIN_ENTRY, taken));

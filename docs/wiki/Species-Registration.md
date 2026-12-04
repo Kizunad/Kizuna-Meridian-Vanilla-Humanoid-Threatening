@@ -22,6 +22,7 @@ Threatening 内置七种原版生人。其他模组可以在初始化时登记�
 | | `static List<HumanoidSpecies> registered()` | 只含登记物种，按实体 ID 排序 |
 | | `Optional<HumanoidSpeciesDefinition> definition()` | 内置物种为空 |
 | | `boolean brainManaged()` | 内置物种为真；登记物种取定义里的 `brain` |
+| | `boolean countsAsLiving()` | 内置物种为真；登记物种取定义里的 `living` |
 | `HumanoidSpeciesBirths`（fabric） | `static void birth(LivingEntity, HumanoidTier)` | 实体创建、就位后，加入世界前调用，按指定档位出生身体 |
 | `HumanoidSpawns`（fabric） | `static void registerPlacement(HumanoidSpecies, Placement)` | 登记物种的 `/meridian humanoid spawn` 放置钩子；钩子创建实体、调用 `birth` 后加入世界并返回实体，内置物种与重复登记被拒绝 |
 | `HumanoidTier`（server） | `MORTAL` / `WANDERING_QI` / `TRUE_QI`，`static HumanoidTier of(BodySnapshot)` | 出生档位，可从身体快照读回 |
@@ -53,6 +54,7 @@ template = "human:adult"       # 假人沿用人体生成器
 default_tier = "wandering_qi"  # 放置与命令的默认档位：mortal、wandering_qi、true_qi
 death_rule = "never"           # 可省略，默认 human
 brain = false                  # 可省略，默认 true
+living = true                  # 可省略，默认 true
 
 [species."meridian_humanoid_dummy:dummy".profile]
 true_qi_base_probability = 0.0 # 自然出生抽到真炁的基础概率
@@ -69,6 +71,7 @@ foot_opening_weight = 1.0
 | `default_tier` | 是 | `mortal`：游炁境界，一条经脉都不开。<br>`wandering_qi` / `true_qi`：与原版生人相同 |
 | `death_rule` | 否 | `human`：部位总 HP 低于两成，或头、颈、胸任一个归零，或心归零即死亡，与玩家相同。<br>`never`：损伤照常分配，只去掉致死结论，部位可以全部归零 |
 | `brain` | 否 | `true`：由类人大脑接管。<br>`false`：大脑完全不接管，不决策、不占原版控制、不改恐慌与逃跑 |
+| `living` | 否 | `true`：算生人。<br>`false`：大脑照常按 `brain` 接管，但不算生人：被杀不进成年生人的击杀记录，不触发危机结局，`HumanoidTiers.of` 为空（职守用不上）。骷髅、傀儡这类不是活人的物种用。`brain = false` 的物种本来就不算生人，这一项对它不起作用 |
 | `profile` | 是 | 出生画像，字段与 `meridian-humanoid.toml` 中 `[species.*]` 相同 |
 
 ## 各项来源

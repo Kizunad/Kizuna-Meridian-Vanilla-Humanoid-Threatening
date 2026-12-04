@@ -60,7 +60,12 @@ public final class HumanoidSpeciesHooks {
     }
 
     static boolean isLivingHumanoid(LivingEntity entity) {
-        // 生人身份取自认领物种的登记性质，个体关闭 AI 或正在死亡时也能辨认。
+        // 生人身份取自认领物种的登记性质，个体关闭 AI 或正在死亡时也能辨认；living = false 的物种不算。
+        return claimed(entity).map(species -> species.brainManaged() && species.countsAsLiving()).orElse(false);
+    }
+
+    static boolean isBrainManaged(LivingEntity entity) {
+        // 大脑接不接管只看 brain 开关，不论算不算生人。
         return claimed(entity).map(HumanoidSpecies::brainManaged).orElse(false);
     }
 

@@ -39,6 +39,10 @@ public final class SpeciesHookFixture implements ModInitializer {
                 entity -> entity.entityTags().contains(CLAIM), List.of(bundle()));
         // 命令生成的炽足兽也使用未开脉的工厂，可以直接核对请求档与出生档。
         HumanoidSpeciesHooks.registerAll(TABLE.formatted("minecraft:strider"), rules, entity -> true, List.of());
+        // 猪：大脑接管、但不算生人，代骷髅、傀儡这类物种验 living = false。
+        HumanoidSpeciesHooks.registerAll(TABLE.formatted("minecraft:pig")
+                        .replace("default_tier = \"mortal\"\n", "default_tier = \"mortal\"\nliving = false\n"), rules,
+                entity -> entity.entityTags().contains(CLAIM), List.of());
         var invalid = new SpeciesBodyRules(SpeciesHookFixture::malformed, null);
         HumanoidSpeciesHooks.registerAll(TABLE.formatted("minecraft:mooshroom"), invalid,
                 entity -> entity.entityTags().contains(CLAIM), List.of());

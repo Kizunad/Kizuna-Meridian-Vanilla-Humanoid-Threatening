@@ -105,6 +105,12 @@ public final class HumanoidSpecies {
         return definition == null || definition.control().brain() == HumanoidSpeciesDefinition.Brain.MANAGED;
     }
 
+    public boolean countsAsLiving() {
+        // 内置物种都是生人；登记物种按定义中的 living 开关。
+        return definition == null
+                || definition.control().standing() == HumanoidSpeciesDefinition.Standing.LIVING;
+    }
+
     @Override
     public String toString() {
         // 日志与断言里直接显示名字。

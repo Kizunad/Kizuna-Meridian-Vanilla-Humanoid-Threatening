@@ -86,7 +86,7 @@ record HumanoidGuardThreat(LivingEntity source, Kind kind) {
         if (source.swinging && (targeting || lookingAt(mob, meleeLimit))) {
             return true;
         }
-        if (HumanoidSpeciesHooks.isLivingHumanoid(source) && !HumanoidTechniqueHost.hasActiveCast(source)) {
+        if (HumanoidSpeciesHooks.isBrainManaged(source) && !HumanoidTechniqueHost.hasActiveCast(source)) {
             return false;
         }
         return HumanoidBrain.observe(source).flatMap(TechniqueService.Observation::cast)

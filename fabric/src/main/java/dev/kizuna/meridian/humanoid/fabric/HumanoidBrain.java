@@ -77,7 +77,7 @@ public final class HumanoidBrain {
         if (!(entity instanceof Mob mob) || mob.isNoAi() || !mob.isAlive()) {
             return false;
         }
-        return HumanoidSpeciesHooks.isLivingHumanoid(mob);
+        return HumanoidSpeciesHooks.isBrainManaged(mob);
     }
 
     public static void updateBodyProjection(Mob mob, GoalSelector goals, GoalSelector targets) {

@@ -19,7 +19,7 @@ final class SlainAdults {
 
     private SlainAdults() { }
 
-    private static boolean eligible(LivingEntity entity) {
+    static boolean eligible(LivingEntity entity) {
         return !entity.isBaby() && !entity.entityTags().contains(HumanoidVisitors.YOUTH)
                 && entity.getType().builtInRegistryHolder().is(ADULTS)
                 && HumanoidSpeciesHooks.isLivingHumanoid(entity);

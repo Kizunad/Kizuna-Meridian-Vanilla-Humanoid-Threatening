@@ -33,6 +33,29 @@ public final class SpeciesHookGameTest {
     private static final int ATTACK_INTERVAL = 20;
 
     @GameTest
+    public void nonLivingSpeciesIsBrainManagedButNeverCountsAsALivingHumanoid(GameTestHelper test) {
+        // living = false：大脑照常接管；不进成年生人的击杀记录，不算危机里的修炼生人，查不到职守档位。
+        // 猪和山羊都在测试的 possible_fathers 标签里，只差 living 一项。
+        var pig = test.spawn(EntityTypes.PIG, SPAWN, SPAWN, SPAWN);
+        pig.addTag(SpeciesHookFixture.CLAIM);
+        var goat = test.spawn(EntityTypes.GOAT, SPAWN + 1, SPAWN, SPAWN);
+        goat.addTag(SpeciesHookFixture.CLAIM);
+        HumanoidSpeciesBirths.birth(pig, HumanoidTier.MORTAL);
+        HumanoidSpeciesBirths.birth(goat, HumanoidTier.MORTAL);
+        var species = HumanoidSpeciesHooks.claimed(pig).orElseThrow();
+        test.assertTrue(species.brainManaged() && !species.countsAsLiving(), "猪的物种开关没读进来");
+        test.assertTrue(HumanoidSpeciesHooks.isBrainManaged(pig), "living = false 的物种大脑不接管了");
+        test.assertTrue(HumanoidBrain.managed(pig), "living = false 的个体不归大脑管");
+        test.assertTrue(!HumanoidSpeciesHooks.isLivingHumanoid(pig), "living = false 的物种被当成生人");
+        test.assertTrue(!SlainAdults.eligible(pig), "living = false 的个体会进成年生人击杀记录");
+        test.assertTrue(!CrisisEndings.cultivator(pig), "living = false 的个体会算危机里的修炼生人");
+        test.assertTrue(HumanoidTiers.of(pig).isEmpty(), "living = false 的个体查得到职守档位");
+        test.assertTrue(HumanoidSpeciesHooks.isLivingHumanoid(goat), "缺省的登记物种不再算生人");
+        test.assertTrue(SlainAdults.eligible(goat), "缺省的登记物种不进成年生人击杀记录");
+        test.succeed();
+    }
+
+    @GameTest
     public void unregisteredTypeIsResolvedAtMostOnce(GameTestHelper test) {
         var cow = test.spawn(EntityTypes.COW, SPAWN, SPAWN, SPAWN);
         int before = HumanoidSpeciesHooks.typeResolutions();

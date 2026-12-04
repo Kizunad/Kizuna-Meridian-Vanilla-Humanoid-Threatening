@@ -202,7 +202,7 @@ final class CrisisEndings {
         }
     }
 
-    private static boolean cultivator(LivingEntity entity) {
+    static boolean cultivator(LivingEntity entity) {
         // 档位看它实际的身体：不是生人、没有身体、凡人都不算。
         if (!HumanoidSpeciesHooks.isLivingHumanoid(entity)) {
             return false;

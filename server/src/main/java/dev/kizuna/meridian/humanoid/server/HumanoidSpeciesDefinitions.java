@@ -13,7 +13,7 @@ import java.util.Set;
 public final class HumanoidSpeciesDefinitions {
     private static final TomlFile TOML =
             new TomlFile(HumanoidErrors.SPECIES);
-    private static final Set<String> ENTRY_KEYS = Set.of("template", "default_tier", "death_rule", "brain",
+    private static final Set<String> ENTRY_KEYS = Set.of("template", "default_tier", "death_rule", "brain", "living",
             "profile");
 
     private HumanoidSpeciesDefinitions() {
@@ -67,7 +67,8 @@ public final class HumanoidSpeciesDefinitions {
                 .orElseThrow(() -> TOML.invalid(path + ".default_tier 必须是 mortal、wandering_qi 或 true_qi"));
         var profile = HumanoidConfigLoader.speciesProfile(TOML, TOML.table(table, "profile", path + ".profile"),
                 path + ".profile");
-        var control = new HumanoidSpeciesDefinition.Control(deathRule(table, path), brain(table, path));
+        var control = new HumanoidSpeciesDefinition.Control(deathRule(table, path), brain(table, path),
+                standing(table, path));
         return new HumanoidSpeciesDefinition(entityId, template, tier, profile, control);
     }
 
@@ -92,6 +93,17 @@ public final class HumanoidSpeciesDefinitions {
             return HumanoidSpeciesDefinition.Brain.MANAGED;
         }
         return HumanoidSpeciesDefinition.Brain.UNMANAGED;
+    }
+
+    private static HumanoidSpeciesDefinition.Standing standing(TomlTable table, String path) {
+        // 未写时算生人；写了就必须是布尔值。
+        if (!table.contains("living")) {
+            return HumanoidSpeciesDefinition.Standing.LIVING;
+        }
+        if (!(table.get(List.of("living")) instanceof Boolean living)) {
+            throw TOML.invalid(path + ".living 必须是布尔值");
+        }
+        return living ? HumanoidSpeciesDefinition.Standing.LIVING : HumanoidSpeciesDefinition.Standing.NOT_LIVING;
     }
 
     private static String string(TomlTable table, String key, String path) {
