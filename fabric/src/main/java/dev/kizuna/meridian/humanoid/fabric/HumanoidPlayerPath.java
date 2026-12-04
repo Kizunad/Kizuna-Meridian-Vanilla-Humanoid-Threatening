@@ -15,6 +15,7 @@ import dev.kizuna.navigation.core.MoveKind;
 import dev.kizuna.navigation.core.MotionPoint;
 import dev.kizuna.navigation.core.MovementLimits;
 import dev.kizuna.navigation.core.NavGoals;
+import dev.kizuna.navigation.core.NavPlan;
 import dev.kizuna.navigation.core.NavProfile;
 import dev.kizuna.navigation.core.NavRequest;
 import dev.kizuna.navigation.core.SearchBudget;
@@ -40,6 +41,7 @@ final class HumanoidPlayerPath {
     private static final int ROUTE_REFRESH_TICKS = 10;
     private static final AStarPlanner planner = new AStarPlanner(BuiltInCapabilities.all());
     private static final Map<ServerPlayer, Step> steps = new WeakHashMap<>();
+    private static long plannedTick = Long.MIN_VALUE;
 
     private HumanoidPlayerPath() {
         // 路径不执行传送、不扣功法费用，只产生原版可执行的行走与跳跃输入。
@@ -53,19 +55,35 @@ final class HumanoidPlayerPath {
         Step cached = steps.get(player);
         long tick = player.level().getServer().overworld().getGameTime();
         Step step = cached;
-        if (player.onGround() && (cached == null || tick >= cached.refreshTick()
-                || !cached.destination().equals(position(destination))
-                || horizontalDistance(player.position(), cached.waypoint()) <= WAYPOINT_RADIUS)) {
+        if (player.onGround() && stale(player.position(), cached, position(destination), tick)
+                && claimPlanning(tick)) {
             step = plan(player, destination, tick);
-            if (step == null) {
-                steps.remove(player);
-            } else {
-                steps.put(player, step);
-            }
+            steps.put(player, step);
         }
-        if (step != null) {
+        if (step != null && step.waypoint() != null) {
             steer(player, step, intent);
         }
+    }
+
+    static boolean stale(Vec3 feet, Step cached, GridPos destination, long tick) {
+        // 没找到路的结果也缓存到刷新时刻，目标走动不提前重算，免得够不着时每刻都把预算跑满。
+        if (cached == null || tick >= cached.refreshTick()) {
+            return true;
+        }
+        if (cached.waypoint() == null) {
+            return false;
+        }
+        return !cached.destination().equals(destination)
+                || horizontalDistance(feet, cached.waypoint()) <= WAYPOINT_RADIUS;
+    }
+
+    static boolean claimPlanning(long tick) {
+        // 一次规划最坏要几十毫秒，全服每刻只算一次，其余受控玩家沿用上一段或等下一刻。
+        if (tick == plannedTick) {
+            return false;
+        }
+        plannedTick = tick;
+        return true;
     }
 
     private static Step plan(ServerPlayer player, Vec3 destination, long tick) {
@@ -77,18 +95,15 @@ final class HumanoidPlayerPath {
         var request = new NavRequest(start, NavGoals.within(target, ARRIVAL_RADIUS), profile,
                 List.of(DangerLayer.INSTANCE), new SearchBudget(SEARCH_BUDGET, HORIZONTAL_RANGE));
         var result = planner.plan(new WorldGrid(player, start), request);
-        var planned = result.plan();
-        if (planned.isEmpty()) {
-            return null;
-        }
-        var edges = planned.get().edges();
+        long refreshTick = tick + ROUTE_REFRESH_TICKS;
+        var edges = result.plan().map(NavPlan::edges).orElse(List.of());
         if (edges.isEmpty()) {
-            return null;
+            return new Step(target, null, null, refreshTick);
         }
         var edge = edges.getFirst();
         var feet = edge.endpoints().to();
         Vec3 waypoint = new Vec3(feet.x(), feet.y(), feet.z());
-        return new Step(target, waypoint, edge.kind(), tick + ROUTE_REFRESH_TICKS);
+        return new Step(target, waypoint, edge.kind(), refreshTick);
     }
 
     private static void steer(ServerPlayer player, Step step, ControlIntent.Builder intent) {
@@ -116,7 +131,7 @@ final class HumanoidPlayerPath {
         return to.subtract(from).horizontalDistance();
     }
 
-    private static GridPos position(Vec3 position) {
+    static GridPos position(Vec3 position) {
         // 地面节点使用脚底上取整，半砖和土径由核心碰撞几何计算真实高度。
         return new GridPos((int) Math.floor(position.x), (int) Math.ceil(position.y), (int) Math.floor(position.z));
     }
@@ -162,5 +177,6 @@ final class HumanoidPlayerPath {
         }
     }
 
-    private record Step(GridPos destination, Vec3 waypoint, MoveKind kind, long refreshTick) { }
+    /** waypoint 为空表示这次没找到路，到 refreshTick 前不重算。 */
+    record Step(GridPos destination, Vec3 waypoint, MoveKind kind, long refreshTick) { }
 }

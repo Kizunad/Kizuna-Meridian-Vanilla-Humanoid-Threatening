@@ -27,11 +27,12 @@
 玩家路径只使用 `Kizuna-Pathfinding-Framework` 的纯 Java `core`，由本仓适配 Minecraft 26.2 只读碰撞网格。
 搜索限于水平 20 格、垂直 4 格和 400 次预算；避开流体与危险方块，不加载新区块。
 普通走路、一级跳与最多两格安全下落经原版输入执行；短路径段缓存 10 tick，起跳后沿同一落点持续输入。
+没找到路（够不着或预算用完）的结果同样缓存 10 tick，目标走动也不提前重算；全服每刻最多规划一次，其余受控玩家沿用上一段或等下一刻。
+一次跑满预算的规划实测约 60–110 ms（被墙挡住、目标被围住），所以不能每刻重算。
 移动相对当前视角换算，不将攻击朝向转向路径拐点。没有将功法跃步当成免费移动。
 
-构建前须在寻路仓执行 `flock "/tmp/kizuna-gradle.lock" "./gradlew" --no-daemon :core:test :core:build`。
-本仓通过本地 flatDir 读取其现有 `core/build/libs/kizuna-pathfinding-framework-core-0.1.0-SNAPSHOT.jar`，
-并嵌入 Fabric JAR；没有发布新的 Maven 坐标，也不装寻路仓面向 1.20.1 的 Fabric 适配器。
+寻路核心按文件读取 Pathfinding 仓 `core/build/libs` 下的 JAR（开了 JAR 仓时从仓里读），嵌入本仓 Fabric JAR，没有发布 Maven 坐标。
+`dev.kizuna.navigation` 用 `exclusiveContent` 限定到这个本地目录，不先查 Maven Central。工作区没有这个 JAR 时，按 README 跑 `siblings.py` 编出来。
 Brewing 的 fabric/server/shared 使用源码组合，完整运行装配仍由 Framework 的统一清单读取。
 
 `CHARM` 僵直取消主动 AI 移动、导航、跳、攻击和物品使用；保留重力与击退。袖手拳的被擒 `HOLD`、倒地 `DOWN`

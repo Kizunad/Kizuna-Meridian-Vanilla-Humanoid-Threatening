@@ -8,7 +8,12 @@ repositories {
     maven { url = 'https://maven.fabricmc.net/' }
     mavenCentral()
     // 寻路核心不参与源码组合，按文件取；位置由工作区给（平时是 Pathfinding 仓的 core/build/libs，开了 JAR 仓在仓里）。
-    flatDir { dirs kizunaWorkspace.artifact('pathfinding', 'core', false).parentFile }
+    // 寻路核心没发布到 Maven，dev.kizuna.navigation 只在本地 JAR 目录里找，不先问 Maven Central：
+    // Central 回 429 时解析会直接失败，走不到本地。
+    exclusiveContent {
+        forRepository { flatDir { dirs kizunaWorkspace.artifact('pathfinding', 'core', false).parentFile } }
+        filter { includeGroup 'dev.kizuna.navigation' }
+    }
 }
 
 dependencies {
@@ -28,7 +33,7 @@ dependencies {
     implementation 'dev.kizuna.meridian.brewing:fabric'
     implementation 'dev.kizuna.meridian.brewing:server'
     implementation 'dev.kizuna.meridian.brewing:shared'
-    // 寻路核心是无 Minecraft 依赖的 Java 17 库；26.2 不装入其 1.20.1 Fabric 适配器。
+    // 寻路核心是无 Minecraft 依赖的纯 Java 库，Minecraft 侧的适配就是本仓的 HumanoidPlayerPath。
     def navigationVersion = kizunaWorkspace.repository('pathfinding').version ?: kizunaWorkspace.manifest.version
     include implementation("dev.kizuna.navigation:kizuna-pathfinding-framework-core:${navigationVersion}")
     include project(':server')
