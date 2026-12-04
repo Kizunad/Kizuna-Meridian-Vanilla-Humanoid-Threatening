@@ -1,6 +1,6 @@
 {
   "model": {
     "type": "minecraft:model",
-    "model": "minecraft:item/evoker_spawn_egg"
+    "model": "meridian_humanoid:item/illusioner_wandering_qi_spawn_egg"
   }
 }

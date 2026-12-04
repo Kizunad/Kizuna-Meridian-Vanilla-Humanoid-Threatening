@@ -1,6 +1,6 @@
 {
   "model": {
     "type": "minecraft:model",
-    "model": "minecraft:item/pillager_spawn_egg"
+    "model": "meridian_humanoid:item/pillager_true_qi_spawn_egg"
   }
 }
