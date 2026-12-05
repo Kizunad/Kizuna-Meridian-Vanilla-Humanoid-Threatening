@@ -765,9 +765,8 @@ public final class HumanoidBodyState {
     }
 
     private void submit(MeridianMessages.RequestEnvelope request) {
-        // 时间推进命令使用相同身份提交，失败只抛固定失败码。
-        byte[] responseBytes = commands.handle(bodyId, MeridianProtocol.encodeRequest(request));
-        MeridianMessages.ResponseEnvelope response = MeridianProtocol.decodeResponse(responseBytes);
+        // 时间推进命令使用相同身份提交，失败只抛固定失败码；走对象版入口，不编解码，校验照做。
+        MeridianMessages.ResponseEnvelope response = commands.handle(bodyId, request);
         if (response.hasFailure()) {
             throw new HumanoidHealthFailure(response.getFailure().getCode());
         }

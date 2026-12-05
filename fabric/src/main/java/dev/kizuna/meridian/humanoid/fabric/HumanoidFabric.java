@@ -81,7 +81,6 @@ public final class HumanoidFabric implements ModInitializer {
         HumanoidEvokerSpells.initialize();
         VanillaDamageFabric.registerDamageObserver(HumanoidThreats::damaged);
         VanillaDamageFabric.registerDamageObserver(SlainAdults::hit);
-        VanillaDamageFabric.registerMobBodyReader(HumanoidHealthHost::existingBody);
         TechniqueLeaps.addDirector(HumanoidBrain::hasOpponent);
         ServerLifecycleEvents.SERVER_STARTING.register(server -> initializeContent());
         environment = new HumanoidEnvironmentClient();

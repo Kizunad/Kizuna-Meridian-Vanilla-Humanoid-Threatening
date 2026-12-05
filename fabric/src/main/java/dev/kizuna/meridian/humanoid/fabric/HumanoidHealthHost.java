@@ -74,37 +74,101 @@ public final class HumanoidHealthHost implements BodyHealthHost {
     }
 
     @Override
+    public Optional<BodyMessages.BodySnapshot> committed(String subjectId) {
+        // 已提交的身体：不推进时间、不建身；线程检查和 exchange 开头同一段。
+        MinecraftServer server = HumanoidFabric.server();
+        if (server == null) {
+            return Optional.empty();
+        }
+        if (!server.isSameThread()) {
+            throw new Rejected(MeridianMessages.FailureCode.ACCESS_DENIED);
+        }
+        LivingEntity entity = findSubject(subjectId);
+        if (entity == null) {
+            return Optional.empty();
+        }
+        return existingBody(entity);
+    }
+
+    @Override
+    public Optional<BodyMessages.BodySnapshot> inspect(String subjectId) {
+        // 推进到当前世界时钟再给身体；第一次查询的实体在这里建身。版本没变时给的是同一份消息。
+        Subject subject = subject(subjectId);
+        if (subject == null) {
+            return Optional.empty();
+        }
+        LivingEntity entity = subject.entity();
+        try {
+            BodyMessages.TimeCursor now = HumanoidFabric.now();
+            HumanoidBodyState state = bodyState(entity, subject.species(), now);
+            HumanoidFabric.enqueueRelease(entity, state.settle(now));
+            return Optional.of(state.snapshot());
+        } catch (HumanoidBodyState.HumanoidHealthFailure rejected) {
+            throw new Rejected(rejected.code());
+        } catch (HumanoidEnvironmentClient.Unavailable unavailable) {
+            throw new Rejected(unavailable.code());
+        } catch (Rejected rejected) {
+            throw rejected;
+        } catch (RuntimeException failure) {
+            HumanoidFabric.report(entity, failure);
+            throw new Rejected(MeridianMessages.FailureCode.INTERNAL_ERROR);
+        }
+    }
+
+    @Override
     public byte[] exchange(byte[] payload) {
-        // 解析和线程检查都在宿主边界完成，客户端或异步线程不能创建身体。
+        // 解析和线程检查都在宿主边界完成，客户端或异步线程不能创建身体；查询直接走 inspect 再编码。
         HealthHostRequest request = HealthHostProtobuf.decodeRequest(payload);
         HealthHostResponse.Builder response = HealthHostResponse.newBuilder()
                 .setProtocolVersion(1)
                 .setRequestId(request.getRequestId());
+        Subject subject;
+        try {
+            if (request.hasInspect()) {
+                return inspect(request.getSubjectId())
+                        .map(body -> HealthHostProtobuf.encodeResponse(response.setBody(body).build()))
+                        .orElseGet(() -> unbound(response));
+            }
+            subject = subject(request.getSubjectId());
+        } catch (Rejected rejected) {
+            return failure(response, rejected.code());
+        }
+        if (subject == null) {
+            return unbound(response);
+        }
+        return handleBoundEntity(request, response, subject.entity(), subject.species());
+    }
+
+    private record Subject(LivingEntity entity, HumanoidSpecies species) {
+    }
+
+    private static Subject subject(String subjectId) {
+        // 认领检查：没有活动世界、找不到实体、未认领、正文未读完都是未绑定（null）；不在主线程、读档失败是拒绝。
         MinecraftServer server = HumanoidFabric.server();
         if (server == null) {
-            return unbound(response);
+            return null;
         }
         if (!server.isSameThread()) {
-            return failure(response, MeridianMessages.FailureCode.ACCESS_DENIED);
+            throw new Rejected(MeridianMessages.FailureCode.ACCESS_DENIED);
         }
-        LivingEntity entity = findSubject(request.getSubjectId());
+        LivingEntity entity = findSubject(subjectId);
         if (entity == null) {
-            return unbound(response);
+            return null;
         }
         HumanoidSpecies species = HumanoidSpeciesHooks.claimed(entity).orElse(null);
         if (species == null) {
-            return unbound(response);
+            return null;
         }
         HumanoidEntityAccess access = (HumanoidEntityAccess) entity;
         if (!HumanoidFabric.isReady() || access.meridian$humanoidLoadFailed()) {
             // 世界账本或此实体的身体读档失败都属于宿主错误，不能退回原版 HP。
-            return failure(response, MeridianMessages.FailureCode.INTERNAL_ERROR);
+            throw new Rejected(MeridianMessages.FailureCode.INTERNAL_ERROR);
         }
         if (access.meridian$humanoidLoading()) {
             // 实体正文尚未读完时不允许附属抢先创建身体。
-            return unbound(response);
+            return null;
         }
-        return handleBoundEntity(request, response, entity, species);
+        return new Subject(entity, species);
     }
 
     private static LivingEntity findSubject(String subjectId) {
@@ -120,14 +184,11 @@ public final class HumanoidHealthHost implements BodyHealthHost {
 
     private static byte[] handleBoundEntity(HealthHostRequest request, HealthHostResponse.Builder response,
                                             LivingEntity entity, HumanoidSpecies species) {
-        // 绑定后先推进时间，再执行查询或健康效果；异常仍映射到公开失败码。
+        // 绑定后先推进时间，再执行做功或健康效果（查询已走 inspect）；异常仍映射到公开失败码。
         try {
             BodyMessages.TimeCursor now = HumanoidFabric.now();
             HumanoidBodyState state = bodyState(entity, species, now);
             HumanoidFabric.enqueueRelease(entity, state.settle(now));
-            if (request.hasInspect()) {
-                return HealthHostProtobuf.encodeResponse(response.setBody(state.snapshot()).build());
-            }
             if (request.hasExertion()) {
                 state.exert(request.getExertion(), now);
                 return HealthHostProtobuf.encodeResponse(response.setBody(state.snapshot()).build());
