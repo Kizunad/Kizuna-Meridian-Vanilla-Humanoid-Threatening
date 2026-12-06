@@ -544,12 +544,20 @@ public final class HumanoidBodyState {
     }
 
     void raiseArmGrowth(double growth) {
-        // 两臂肌肉的训练成长抬到给定值：各自不超过训练定义的上限，只升不降；没有一块要抬时不发命令。
+        raiseGrowth(HumanoidFighters.ARM_MUSCLE, growth);
+    }
+
+    void raiseLegGrowth(double growth) {
+        raiseGrowth(HumanoidFighters.LEG_MUSCLE, growth);
+    }
+
+    private void raiseGrowth(String muscleTag, double growth) {
+        // 带这个标签的肌肉的训练成长抬到给定值：各自不超过训练定义的上限，只升不降；没有一块要抬时不发命令。
         // 走 Framework 的训练成长命令，身体的版本、回执和存盘照常。
         BodyMessages.BodySnapshot body = snapshot();
         var raise = MeridianMessages.RaiseTrainingGrowth.newBuilder();
         for (BodyMessages.TissueDefinition tissue : body.getStructure().getTissuesList()) {
-            if (!tissue.getTagsList().contains(HumanoidFighters.ARM_MUSCLE) || !tissue.hasTraining()) {
+            if (!tissue.getTagsList().contains(muscleTag) || !tissue.hasTraining()) {
                 continue;
             }
             double target = Math.min(growth, tissue.getTraining().getMaximumGrowth());

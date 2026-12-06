@@ -13,13 +13,17 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.phys.Vec3;
 
-/** 职守的公开入口：任职时两臂训练成长到位、只升不降，凡人不动；「不退」的标签随实体存读。 */
+/** 职守的公开入口：任职时两臂训练成长到位、只升不降，凡人不动；两臂两腿按给定值抬不分档位；「不退」的标签随实体存读。 */
 public final class HumanoidDutyGameTest {
     private static final int TIMEOUT = 100;
     private static final BlockPos POS = new BlockPos(2, 2, 2);
     private static final double WANDERING_GROWTH = 0.2;
     private static final double TRUE_QI_GROWTH = 0.35;
     private static final double LOWER_GROWTH = 0.05;
+    private static final double ARM_GROWTH = 0.3;
+    private static final double LEG_GROWTH = 0.12;
+    private static final double BEYOND_ANY_LIMIT = 10;
+    private static final double UNTRAINED = 0;
     private static final double EPSILON = 1e-9;
     private static final String HAND_MERIDIAN = "human:hand_meridian";
     private static final String FOOT_MERIDIAN = "human:foot_meridian";
@@ -42,6 +46,63 @@ public final class HumanoidDutyGameTest {
             verify(context, villager, before, expected, tier.id() + "（再给更低的数）");
             villager.discard();
         }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void trainedLimbsRaiseArmsAndLegsForEveryTier(GameTestHelper context) {
+        // 两臂、两腿各按自己的数抬，凡人也抬；再给更低的数不降；给一个大过任何上限的数，每块停在自己的上限。
+        for (HumanoidTier tier : HumanoidTier.values()) {
+            Villager villager = villager(context, tier);
+            List<BodyMessages.TissueState> before = body(villager).getTissueStatesList();
+            context.assertTrue(HumanoidDuties.trainLimbs(villager, ARM_GROWTH, LEG_GROWTH), "没抬成：" + tier);
+            verify(context, villager, before, ARM_GROWTH, LEG_GROWTH, tier.id());
+            HumanoidDuties.trainLimbs(villager, LOWER_GROWTH, LOWER_GROWTH);
+            verify(context, villager, before, ARM_GROWTH, LEG_GROWTH, tier.id() + "（再给更低的数）");
+            HumanoidDuties.trainLimbs(villager, BEYOND_ANY_LIMIT, BEYOND_ANY_LIMIT);
+            verify(context, villager, before, BEYOND_ANY_LIMIT, BEYOND_ANY_LIMIT, tier.id() + "（给到上限以外）");
+            villager.discard();
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void trainLimbsReachesAClaimedBodyThatIsNotALivingHumanoid(GameTestHelper context) {
+        // 测试物种表里的猪 living = false：查不到职守档位，但物种表认领了它、有身体，hasBody 为真，两臂两腿照抬；
+        // 没带认领标签的猪没有身体，两个入口都返回 false。剧情里大脑不接管的剑客走的是同一个判定。
+        var claimed = context.spawn(EntityTypes.PIG, POS);
+        claimed.addTag(SpeciesHookFixture.CLAIM);
+        HumanoidSpeciesBirths.birth(claimed, HumanoidTier.MORTAL);
+        var stray = context.spawn(EntityTypes.PIG, POS);
+        context.assertTrue(HumanoidTiers.of(claimed).isEmpty(), "不算生人的物种查得到职守档位，用例什么都没验");
+        context.assertTrue(HumanoidDuties.hasBody(claimed), "认领了的个体却说没有身体");
+        context.assertTrue(HumanoidDuties.trainLimbs(claimed, ARM_GROWTH, LEG_GROWTH), "认领了的个体没抬成");
+        context.assertTrue(!HumanoidDuties.hasBody(stray), "没认领的个体却说有身体");
+        context.assertTrue(!HumanoidDuties.trainLimbs(stray, ARM_GROWTH, LEG_GROWTH), "没认领的个体却抬成了");
+        claimed.discard();
+        stray.discard();
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void aBodyTheWorldCannotFindYetIsUnreadableAndNothingIsThrown(GameTestHelper context) {
+        // 真炁村民必学三卷，学卷要经功法库按 UUID 在世界里找它：还没加进世界时找不到，
+        // hasBody、trainLimbs 都返回 false、不往外抛（原来会抛「实体没有功法宿主」，在服务器 tick 里就是崩服）；
+        // 加进世界以后再问就有了，照抬。剧情里在出了视距的区块到场的人物走的是同一处。
+        Villager villager = EntityTypes.VILLAGER.create(context.getLevel(), EntitySpawnReason.COMMAND);
+        Vec3 position = Vec3.atBottomCenterOf(context.absolutePos(POS));
+        villager.setUUID(UUID.randomUUID());
+        villager.snapTo(position.x, position.y, position.z, 0, 0);
+        villager.setNoAi(true /* aiDisabled */);
+        HumanoidSpeciesBirths.birth(villager, HumanoidTier.TRUE_QI);
+        context.assertTrue(!HumanoidDuties.hasBody(villager), "世界里还找不到的个体却说有身体");
+        context.assertTrue(!HumanoidDuties.trainLimbs(villager, ARM_GROWTH, LEG_GROWTH), "世界里还找不到的个体却抬成了");
+        context.assertTrue(context.getLevel().addFreshEntity(villager), "村民未加入世界");
+        context.assertTrue(HumanoidDuties.hasBody(villager), "加进世界以后还说没有身体");
+        List<BodyMessages.TissueState> before = body(villager).getTissueStatesList();
+        context.assertTrue(HumanoidDuties.trainLimbs(villager, ARM_GROWTH, LEG_GROWTH), "加进世界以后没抬成");
+        verify(context, villager, before, ARM_GROWTH, LEG_GROWTH, "加进世界以后");
+        villager.discard();
         context.succeed();
     }
 
@@ -144,20 +205,36 @@ public final class HumanoidDutyGameTest {
 
     private static void verify(GameTestHelper context, Villager villager, List<BodyMessages.TissueState> before,
                                double growth, String where) {
-        // 两臂肌肉：声明了训练的每一块都是「给定值和上限里小的那个」，且不低于原值；别的组织一律没变。
+        // 只抬两臂的入口：腿和别的组织一律没变。
+        verify(context, villager, before, growth, UNTRAINED, where);
+    }
+
+    private static void verify(GameTestHelper context, Villager villager, List<BodyMessages.TissueState> before,
+                               double armGrowth, double legGrowth, String where) {
+        // 两臂、两腿肌肉：声明了训练的每一块都是「给定值和上限里小的那个」，且不低于原值；别的组织一律没变。
         BodyMessages.BodySnapshot body = body(villager);
         int arms = 0;
+        int legs = 0;
         for (int index = 0; index < body.getTissueStatesCount(); index++) {
             BodyMessages.TissueDefinition definition = body.getStructure().getTissues(index);
             BodyMessages.TissueState state = body.getTissueStates(index);
             boolean arm = definition.getTagsList().contains(HumanoidFighters.ARM_MUSCLE) && definition.hasTraining();
+            boolean leg = definition.getTagsList().contains(HumanoidFighters.LEG_MUSCLE) && definition.hasTraining();
             double was = before.get(index).getTrainingGrowth();
-            double expected = arm ? Math.max(was, Math.min(growth, definition.getTraining().getMaximumGrowth())) : was;
+            double given = UNTRAINED;
+            if (arm) {
+                given = armGrowth;
+            } else if (leg) {
+                given = legGrowth;
+            }
+            double expected = Math.max(was, Math.min(given, definition.getTraining().getMaximumGrowth()));
             context.assertTrue(Math.abs(state.getTrainingGrowth() - expected) < EPSILON, where + " 的 "
                     + definition.getId() + " 训练成长是 " + state.getTrainingGrowth() + "，应当是 " + expected);
             arms += arm ? 1 : 0;
+            legs += leg ? 1 : 0;
         }
         context.assertTrue(arms > 0, "身体里没有带训练定义的两臂肌肉，这条用例什么都没验");
+        context.assertTrue(legGrowth == UNTRAINED || legs > 0, "身体里没有带训练定义的两腿肌肉，这条用例什么都没验");
     }
 
     private static BodyMessages.BodySnapshot body(Villager villager) {
