@@ -63,7 +63,10 @@ final class HumanoidWayfarerWeapons {
     }
 
     static Set<ProjectileWeaponCategory> reserves(LivingEntity entity) {
-        // 备用武器仅来自真实库存，不把正在持有的武器重复计入。
+        // 备用武器仅来自真实库存，不把正在持有的武器重复计入。没有背囊的生物（只靠天生式的山羊这类）没有备用武器。
+        if (!MobInventories.supports(entity)) {
+            return Set.of();
+        }
         var result = EnumSet.noneOf(ProjectileWeaponCategory.class);
         if (reserve(entity, BOWS).isPresent()) {
             result.add(ProjectileWeaponCategory.BOW);

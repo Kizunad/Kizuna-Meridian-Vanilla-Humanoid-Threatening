@@ -27,6 +27,7 @@ import dev.kizuna.meridian.technique.server.TechniqueBinder;
 import dev.kizuna.meridian.technique.server.TechniqueForecasts;
 import dev.kizuna.meridian.technique.server.TechniqueHeldItems;
 import dev.kizuna.meridian.technique.server.TechniqueInfusions;
+import dev.kizuna.meridian.technique.server.TechniqueKnowledge;
 import dev.kizuna.meridian.technique.server.TechniqueRegistry;
 import dev.kizuna.meridian.technique.server.TechniqueSelector;
 import dev.kizuna.meridian.technique.server.TechniqueService;
@@ -66,6 +67,8 @@ final class HumanoidRepertoires {
     private static final String FLYING_KICK = PEDDLER_PREFIX + "flying_kick";
     private static final String AXE_KICK = PEDDLER_PREFIX + "axe_kick";
     private static final String WHIRLWIND = PEDDLER_PREFIX + "whirlwind";
+    /** 补进来的天生式记的学会来源。 */
+    static final String INNATE_SOURCE = "meridian_technique:innate";
     private static final Set<String> PEDDLER_DEFENSES = Set.of(SNAP_KICK, PUSH_KICK, MULE_KICK, GROUND_SWEEP);
 
     /** 读出的候选：战术用的式表、自己的功法手段、选式上下文、可选打击式，以及连发射得到的最远距离。 */
@@ -135,7 +138,27 @@ final class HumanoidRepertoires {
                 timing(source, opponent, followUpAvailable));
         return new Readout(repertoire, means(source, opponent, ready), context,
                 readyStrikes.stream().map(Ready::known).toList(),
-                source.progress().getKnownList(), exchanges(readyStrikes), volleyReach(ready));
+                known(source), exchanges(readyStrikes), volleyReach(ready));
+    }
+
+    /**
+     * 会的式：学会存下的，加上身体当前解锁的天生式。天生式不进功法进度（功法库按身体当场算），
+     * 不补的话大脑永远选不到它们；补的条目熟练度 0，来源记为天生。
+     */
+    static List<KnownTechnique> known(TechniqueRegistry registry, BodySnapshot body, TechniqueProgress progress) {
+        var learned = progress.getKnownList();
+        var listed = learned.stream().map(KnownTechnique::getTechnique).collect(Collectors.toSet());
+        var known = new ArrayList<>(learned);
+        for (TechniqueReference reference : TechniqueKnowledge.references(registry, body)) {
+            if (listed.add(reference)) {
+                known.add(KnownTechnique.newBuilder().setTechnique(reference).setSource(INNATE_SOURCE).build());
+            }
+        }
+        return List.copyOf(known);
+    }
+
+    private static List<KnownTechnique> known(Source source) {
+        return known(source.registry(), source.body(), source.progress());
     }
 
     static double refreshGate(BodySnapshot body) {
@@ -346,7 +369,7 @@ final class HumanoidRepertoires {
         BodySnapshot body = source.body();
         TechniqueRegistry registry = source.registry();
         var ready = new ArrayList<Ready>();
-        for (KnownTechnique known : source.progress().getKnownList()) {
+        for (KnownTechnique known : known(source)) {
             TechniqueReference reference = known.getTechnique();
             var found = registry.find(reference);
             if (HumanoidSwordForms.SPLASH.equals(reference.getId()) || found.isEmpty()
@@ -464,7 +487,8 @@ final class HumanoidRepertoires {
         var result = new ArrayList<Repertoire.Support>();
         for (Ready entry : castable) {
             AiRole role = entry.role();
-            if (role == AiRole.AI_ROLE_UNSPECIFIED) {
+            // 守式由 HumanoidArmGuard 显式起收，不进普通辅助选式（AiRole 契约）；天生的基础格挡人人都会，会走到这里。
+            if (role == AiRole.AI_ROLE_UNSPECIFIED || role == AiRole.AI_ROLE_GUARD) {
                 continue;
             }
             var hints = entry.definition().getAiHints();

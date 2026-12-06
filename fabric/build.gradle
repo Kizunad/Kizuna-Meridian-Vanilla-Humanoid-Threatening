@@ -105,6 +105,22 @@ dependencies {
     gametestImplementation 'dev.kizuna.meridian.origin:server'
 }
 
+// 天生式测试目录（innate_catalog.txtpb）绑物种夹具的图纸 species_test:body；目录按命名空间从类路径读内容包，
+// 这里在编完 GameTest 类后导出那份包，放进 GameTest 资源。
+def speciesTestContent = layout.buildDirectory.dir('generated/species-test-content')
+def exportSpeciesTest = tasks.register('exportSpeciesTestBundle', JavaExec) {
+    dependsOn tasks.named('compileGametestJava')
+    classpath = sourceSets.gametest.output.classesDirs + sourceSets.main.output + sourceSets.main.runtimeClasspath +
+            configurations.gametestRuntimeClasspath
+    mainClass = 'dev.kizuna.meridian.humanoid.fabric.SpeciesTestBundleExport'
+    args speciesTestContent.get().asFile.absolutePath
+    inputs.files(sourceSets.gametest.output.classesDirs)
+    outputs.dir(speciesTestContent)
+}
+tasks.named('processGametestResources') {
+    from(exportSpeciesTest)
+}
+
 loom {
     mods {
         meridian_humanoid_test { sourceSet sourceSets.gametest }
