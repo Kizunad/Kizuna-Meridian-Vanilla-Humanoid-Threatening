@@ -1,0 +1,171 @@
+package dev.kizuna.meridian.humanoid.server;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * 一种身份出生时穿什么：从几种「样子」里按权重抽一种（多数只是一件胸甲，或者什么都不穿），样子里每个部位从候选里挑一件，
+ * 新旧在区间内。抽签只看实体 UUID 和身份 ID，同一个人每次抽出来都一样。
+ *
+ * <p>身份由 {@link Match} 认：物种、档位、记分板标签、是不是巡逻队头目；几种身份都认得上时取优先级高的。</p>
+ */
+public record BirthOutfit(String id, int priority, Match match, double dropChance, Wear wear, List<Look> looks) {
+    /** 实体带「前缀 + 身份 ID」的记分板标签时直接按这一身份穿，不看物种和档位；剧情、结构和命令靠这个指定。 */
+    public static final String TAG_PREFIX = "meridian_humanoid.outfit.";
+
+    public enum Slot { HEAD, CHEST, LEGS, FEET }
+
+    /** 认身份的条件；集合为空表示不限。物种也为空的身份只能靠标签指定。 */
+    public record Match(Set<String> species, Set<HumanoidTier> tiers, Set<String> anyTag, Optional<Boolean> patrolLeader) {
+        public Match {
+            species = Set.copyOf(species);
+            tiers = Set.copyOf(tiers);
+            anyTag = Set.copyOf(anyTag);
+            Objects.requireNonNull(patrolLeader, "patrolLeader");
+        }
+
+        boolean accepts(Subject subject) {
+            return species.contains(subject.species())
+                    && (tiers.isEmpty() || tiers.contains(subject.tier()))
+                    && (anyTag.isEmpty() || subject.tags().stream().anyMatch(anyTag::contains))
+                    && patrolLeader.map(wanted -> wanted == subject.patrolLeader()).orElse(true);
+        }
+    }
+
+    /** 出生时剩余耐久的比例区间，[least, most]；1 是全新。 */
+    public record Wear(double least, double most) {
+        public Wear {
+            if (!(least > 0) || !(most <= 1) || least > most) {
+                throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": 新旧区间要在 (0, 1] 内且下限不大于上限");
+            }
+        }
+    }
+
+    /** 一种样子：权重和各部位的候选物品 ID。部位为空就是什么都不穿。 */
+    public record Look(int weight, Map<Slot, List<String>> pieces) {
+        public Look {
+            if (weight <= 0) {
+                throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": 样子的权重要大于 0");
+            }
+            Map<Slot, List<String>> copy = new EnumMap<>(Slot.class);
+            pieces.forEach((slot, items) -> {
+                if (items.isEmpty()) {
+                    throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": " + slot + " 没有候选");
+                }
+                copy.put(slot, List.copyOf(items));
+            });
+            pieces = Map.copyOf(copy);
+        }
+    }
+
+    /** 抽身份要看的实体事实。 */
+    public record Subject(UUID entity, String species, HumanoidTier tier, Set<String> tags, boolean patrolLeader) {
+        public Subject {
+            tags = Set.copyOf(tags);
+        }
+    }
+
+    /** 抽出来的一件：物品 ID 和剩余耐久比例。 */
+    public record Piece(String item, double remaining) { }
+
+    public BirthOutfit {
+        if (id.isBlank() || !id.chars().allMatch(BirthOutfit::tagCharacter)) {
+            throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": 身份 ID 只能用小写字母、数字和下划线：" + id);
+        }
+        if (!(dropChance >= 0 && dropChance <= 1)) {
+            throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": " + id + " 的掉落几率要在 [0, 1] 内");
+        }
+        if (looks.isEmpty()) {
+            throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": " + id + " 没有样子");
+        }
+        Objects.requireNonNull(match, "match");
+        Objects.requireNonNull(wear, "wear");
+        looks = List.copyOf(looks);
+    }
+
+    /** 按 UUID 抽一种样子，再逐部位挑件、定新旧。抽中「什么都不穿」时为空表。 */
+    public Map<Slot, Piece> dress(UUID entity) {
+        var look = look(entity);
+        Map<Slot, Piece> dressed = new EnumMap<>(Slot.class);
+        look.pieces().forEach((slot, items) -> {
+            String key = "outfit/" + id + "/" + slot.name().toLowerCase(Locale.ROOT);
+            int index = Math.min(items.size() - 1, (int) (VolumePool.sample(entity, key) * items.size()));
+            double remaining = wear.least() + (wear.most() - wear.least()) * VolumePool.sample(entity, key + "/wear");
+            dressed.put(slot, new Piece(items.get(index), remaining));
+        });
+        return dressed;
+    }
+
+    Look look(UUID entity) {
+        int total = looks.stream().mapToInt(Look::weight).sum();
+        double roll = VolumePool.sample(entity, "outfit/" + id) * total;
+        for (var look : looks) {
+            roll -= look.weight();
+            if (roll < 0) {
+                return look;
+            }
+        }
+        return looks.getLast();
+    }
+
+    /** 某一部位出现的概率，按权重算；统计用。 */
+    public double chance(Slot slot) {
+        int total = looks.stream().mapToInt(Look::weight).sum();
+        int with = looks.stream().filter(look -> look.pieces().containsKey(slot)).mapToInt(Look::weight).sum();
+        return with / (double) total;
+    }
+
+    /** 一张身份表：标签指定的优先，否则取认得上的身份里优先级最高的，同级按 ID 排在前的。 */
+    public record Table(List<BirthOutfit> outfits) {
+        public static final Table EMPTY = new Table(List.of());
+
+        public Table {
+            outfits = outfits.stream().sorted(Comparator.comparing(BirthOutfit::id)).toList();
+            List<String> seen = new ArrayList<>();
+            for (var outfit : outfits) {
+                if (seen.contains(outfit.id())) {
+                    throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": 身份 ID 重复：" + outfit.id());
+                }
+                seen.add(outfit.id());
+            }
+        }
+
+        public Optional<BirthOutfit> find(String id) {
+            return outfits.stream().filter(outfit -> outfit.id().equals(id)).findFirst();
+        }
+
+        public Optional<BirthOutfit> resolve(Subject subject) {
+            var tagged = tagged(subject.tags());
+            if (tagged.isPresent()) {
+                return tagged;
+            }
+            return outfits.stream()
+                    .filter(outfit -> outfit.match().accepts(subject))
+                    .max(Comparator.comparingInt(BirthOutfit::priority)
+                            .thenComparing(BirthOutfit::id, Comparator.reverseOrder()));
+        }
+
+        /** 恰好指向一个已知身份的标签才算；写错或指了两个都当没指定。 */
+        public Optional<BirthOutfit> tagged(Collection<String> tags) {
+            List<BirthOutfit> named = tags.stream()
+                    .filter(tag -> tag.startsWith(TAG_PREFIX))
+                    .flatMap(tag -> find(tag.substring(TAG_PREFIX.length())).stream())
+                    .distinct()
+                    .toList();
+            return named.size() == 1 ? Optional.of(named.getFirst()) : Optional.empty();
+        }
+    }
+
+    private static boolean tagCharacter(int character) {
+        return character >= 'a' && character <= 'z' || character >= '0' && character <= '9' || character == '_';
+    }
+}

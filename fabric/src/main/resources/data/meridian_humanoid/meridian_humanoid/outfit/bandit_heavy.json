@@ -1,0 +1,73 @@
+{
+  "priority": 0,
+  "match": {
+    "species": [
+      "minecraft:vindicator"
+    ]
+  },
+  "drop_chance": 0.085,
+  "wear": {
+    "least": 0.2,
+    "most": 1.0
+  },
+  "looks": [
+    {
+      "weight": 300
+    },
+    {
+      "weight": 180,
+      "pieces": {
+        "chest": [
+          "minecraft:leather_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 230,
+      "pieces": {
+        "chest": [
+          "minecraft:chainmail_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 160,
+      "pieces": {
+        "chest": [
+          "minecraft:iron_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 80,
+      "pieces": {
+        "head": [
+          "minecraft:leather_helmet",
+          "minecraft:chainmail_helmet"
+        ],
+        "chest": [
+          "minecraft:chainmail_chestplate",
+          "minecraft:iron_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 30,
+      "pieces": {
+        "head": [
+          "minecraft:chainmail_helmet",
+          "minecraft:iron_helmet"
+        ]
+      }
+    },
+    {
+      "weight": 20,
+      "pieces": {
+        "legs": [
+          "minecraft:chainmail_leggings",
+          "minecraft:leather_leggings"
+        ]
+      }
+    }
+  ]
+}

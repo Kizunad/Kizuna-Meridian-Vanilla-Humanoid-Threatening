@@ -1,0 +1,320 @@
+package dev.kizuna.meridian.humanoid.fabric;
+
+import dev.kizuna.meridian.humanoid.server.BirthOutfit;
+import dev.kizuna.meridian.humanoid.server.BirthOutfit.Slot;
+import dev.kizuna.meridian.humanoid.server.HumanoidSpecies;
+import dev.kizuna.meridian.humanoid.server.HumanoidTier;
+import dev.kizuna.meridian.vanilla.fabric.VanillaDamageFabric;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.PatrollingMonster;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/** 无名生人按身份穿原版盔甲：比例照表、胸甲真减伤、掉落照表、读档不变、不复制。 */
+public final class BirthOutfitGameTest {
+    private static final int SAMPLE = 160;
+    private static final double SIGMAS = 4;
+    private static final double SLACK = 0.01;
+    private static final int HITS = 48;
+    private static final float STRIKE = 2;
+    private static final double ARMORED_SHARE = 0.9;
+    private static final double SAME_LOSS = 0.05;
+    private static final int TIMEOUT = 400;
+    private static final int HURT_BY_PLAYER_TICKS = 100;
+    private static final double DROP_RADIUS = 1.5;
+    private static final String SURE_DROP = BirthOutfit.TAG_PREFIX + "test_sure_drop";
+    private static final String NO_DROP = BirthOutfit.TAG_PREFIX + "test_no_drop";
+    private static final String BARE = BirthOutfit.TAG_PREFIX + "test_bare";
+    private static final Set<String> CHEST_COVER = Set.of("chest", "abdomen", "left_upper_arm", "right_upper_arm");
+    private static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
+            EquipmentSlot.FEET};
+    /** 伤害观察器只认本类登记的实体，别的用例的命中不记。 */
+    private static final Map<UUID, String> HIT_PARTS = new HashMap<>();
+    private static boolean observing;
+
+    private record Identity(String outfit, EntityType<? extends Mob> type, HumanoidTier tier, String tag,
+                            boolean leader) { }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void eachIdentityWearsArmorInTheTabledShare(GameTestHelper context) {
+        // 按身份各生一批，统计胸甲和任一件的比例，落在表算出来的概率附近；只有官兵类才见得到全身披挂。
+        var identities = List.of(
+                new Identity("villager", EntityTypes.VILLAGER, HumanoidTier.MORTAL, null, false),
+                new Identity("villager_martial", EntityTypes.VILLAGER, HumanoidTier.TRUE_QI, null, false),
+                new Identity("village_guard", EntityTypes.VILLAGER, HumanoidTier.WANDERING_QI,
+                        HumanoidDuties.GUARD_VILLAGE_TAG, false),
+                new Identity("traveler", EntityTypes.WANDERING_TRADER, HumanoidTier.MORTAL, null, false),
+                new Identity("bandit", EntityTypes.PILLAGER, HumanoidTier.WANDERING_QI, null, false),
+                new Identity("bandit_heavy", EntityTypes.VINDICATOR, HumanoidTier.TRUE_QI, null, false),
+                new Identity("bandit_captain", EntityTypes.PILLAGER, HumanoidTier.TRUE_QI, null, true),
+                new Identity("sorcerer", EntityTypes.EVOKER, HumanoidTier.TRUE_QI, null, false),
+                new Identity("witch", EntityTypes.WITCH, HumanoidTier.WANDERING_QI, null, false));
+        var table = BirthOutfits.table();
+        for (var identity : identities) {
+            var outfit = table.find(identity.outfit()).orElseThrow();
+            int chest = 0;
+            int any = 0;
+            int full = 0;
+            for (int index = 0; index < SAMPLE; index++) {
+                var mob = born(context, identity, new UUID(identity.outfit().hashCode(), index));
+                var species = HumanoidSpeciesHooks.claimed(mob).orElseThrow();
+                var resolved = table.resolve(BirthOutfits.subject(mob, species, identity.tier()));
+                context.assertTrue(resolved.equals(Optional.of(outfit)),
+                        identity.outfit() + " 认成了 " + resolved.map(BirthOutfit::id).orElse("无"));
+                int worn = worn(mob);
+                chest += mob.getItemBySlot(EquipmentSlot.CHEST).isEmpty() ? 0 : 1;
+                any += worn > 0 ? 1 : 0;
+                full += worn == ARMOR.length ? 1 : 0;
+            }
+            near(context, identity.outfit() + " 胸甲", chest, outfit.chance(Slot.CHEST));
+            near(context, identity.outfit() + " 穿了东西", any, dressedChance(outfit));
+            context.assertTrue(identity.outfit().equals("village_guard") || full == 0,
+                    identity.outfit() + " 出现了全身披挂");
+        }
+        context.succeed();
+    }
+
+    @GameTest
+    public void namedPeopleAndVisitorsAreNotDressedAtRandom(GameTestHelper context) {
+        // 同样的真炁村民，无名的有人穿，有名字的、赴约来客一个都不随机穿；带身份标签的照标签穿。
+        var martial = new Identity("villager_martial", EntityTypes.VILLAGER, HumanoidTier.TRUE_QI, null, false);
+        int unnamed = 0;
+        for (int index = 0; index < SAMPLE; index++) {
+            var id = new UUID(41, index);
+            unnamed += worn(born(context, martial, id)) > 0 ? 1 : 0;
+            var named = create(context, martial, new UUID(42, index));
+            named.setCustomName(Component.literal("贺灯草"));
+            HumanoidSpeciesBirths.birth(named, HumanoidTier.TRUE_QI);
+            context.assertTrue(worn(named) == 0, "有名字的人随机穿了盔甲");
+            var visitor = create(context, martial, new UUID(43, index));
+            visitor.addTag(HumanoidVisitors.VISITOR);
+            HumanoidSpeciesBirths.birth(visitor, HumanoidTier.TRUE_QI);
+            context.assertTrue(worn(visitor) == 0, "赴约来客随机穿了盔甲");
+        }
+        context.assertTrue(unnamed > 0, "对照组的无名村民一个都没穿，用例没测到");
+        var tagged = create(context, martial, new UUID(44, 0));
+        tagged.setCustomName(Component.literal("渡口账房"));
+        tagged.addTag(SURE_DROP);
+        HumanoidSpeciesBirths.birth(tagged, HumanoidTier.TRUE_QI);
+        context.assertTrue(tagged.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE),
+                "带身份标签的有名人物没照标签穿");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void chestplateReducesOnlyTheHitsItCovers(GameTestHelper context) {
+        // 同样打法各打一批：穿铁胸甲的胸、腹、上臂吃到的比光身的少，别的部位一样多。
+        observe();
+        var armored = strike(context, NO_DROP, 0);
+        var bare = strike(context, BARE, 1);
+        int compared = 0;
+        for (var part : armored.keySet()) {
+            if (!bare.containsKey(part)) {
+                continue;
+            }
+            double with = average(armored.get(part));
+            double without = average(bare.get(part));
+            if (CHEST_COVER.contains(part)) {
+                context.assertTrue(with < without * ARMORED_SHARE, part + " 穿胸甲没有减伤：" + with + " / " + without);
+                compared++;
+            } else {
+                context.assertTrue(Math.abs(with - without) < SAME_LOSS, part + " 不归胸甲管却减了伤：" + with + " / "
+                        + without);
+            }
+        }
+        context.assertTrue(compared > 0, "胸甲覆盖的部位一下都没打到，用例没测到");
+        context.succeed();
+    }
+
+    @GameTest
+    public void dropChanceComesFromTheTableAndDropsOnce(GameTestHelper context) {
+        // 表里 1 的死后掉且只掉一件；0 的不掉；自然身份的几率是表里写的那个数。
+        var player = context.makeMockPlayer(GameType.SURVIVAL);
+        var sure = enter(context, SURE_DROP, 2);
+        var none = enter(context, NO_DROP, 6);
+        context.assertTrue(sure.getDropChances().byEquipment(EquipmentSlot.CHEST) == 1F, "必掉表的几率没写上");
+        kill(context, sure, player);
+        kill(context, none, player);
+        var bandit = new Identity("bandit", EntityTypes.PILLAGER, HumanoidTier.WANDERING_QI, null, false);
+        float tabled = (float) BirthOutfits.table().find("bandit").orElseThrow().dropChance();
+        boolean checked = false;
+        for (int index = 0; index < SAMPLE && !checked; index++) {
+            var mob = born(context, bandit, new UUID(51, index));
+            for (var slot : ARMOR) {
+                if (!mob.getItemBySlot(slot).isEmpty()) {
+                    context.assertTrue(mob.getDropChances().byEquipment(slot) == tabled, slot + " 掉落几率不是表里的");
+                    checked = true;
+                }
+            }
+        }
+        context.assertTrue(checked, "匪徒样本一件都没穿，几率没核到");
+        context.runAfterDelay(1, () -> {
+            context.assertTrue(chestplates(context, 2) == 1, "必掉的胸甲没掉或掉了不止一件");
+            context.assertTrue(chestplates(context, 6) == 0, "不掉的胸甲掉了");
+            context.succeed();
+        });
+    }
+
+    @GameTest
+    public void outfitSurvivesReloadAndIsNotReissued(GameTestHelper context) {
+        // 读档后穿的还是那几件；脱掉再读档也不补发。
+        var mob = enter(context, SURE_DROP, 2);
+        var chest = mob.getItemBySlot(EquipmentSlot.CHEST).copy();
+        context.assertTrue(chest.is(Items.IRON_CHESTPLATE), "出生没穿上");
+        var loaded = reload(context, mob);
+        context.assertTrue(ItemStack.matches(chest, loaded.getItemBySlot(EquipmentSlot.CHEST)) && worn(loaded) == 1,
+                "读档后穿的变了");
+        context.assertTrue(loaded.getDropChances().byEquipment(EquipmentSlot.CHEST) == 1F, "读档后掉落几率丢了");
+        loaded.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
+        var again = reload(context, loaded);
+        context.assertTrue(worn(again) == 0, "脱掉以后读档又补发了");
+        again.discard();
+        context.succeed();
+    }
+
+    private static Map<String, List<Double>> strike(GameTestHelper context, String tag, int lane) {
+        var attacker = context.spawn(EntityTypes.ZOMBIE, new BlockPos(lane * 4, 2, 6));
+        attacker.setNoAi(true /* noAi */);
+        Map<String, List<Double>> losses = new HashMap<>();
+        for (int index = 0; index < HITS; index++) {
+            var mob = enter(context, tag, lane * 4);
+            HIT_PARTS.put(mob.getUUID(), null);
+            float before = mob.getHealth();
+            mob.hurtServer(context.getLevel(), mob.damageSources().mobAttack(attacker), STRIKE);
+            String part = HIT_PARTS.remove(mob.getUUID());
+            if (part != null) {
+                losses.computeIfAbsent(part, key -> new ArrayList<>()).add((double) (before - mob.getHealth()));
+            }
+            mob.discard();
+        }
+        attacker.discard();
+        return losses;
+    }
+
+    private static void observe() {
+        if (observing) {
+            return;
+        }
+        observing = true;
+        VanillaDamageFabric.registerDamageObserver(event -> {
+            var id = event.target().getUUID();
+            if (HIT_PARTS.containsKey(id)) {
+                event.input().hit().ifPresent(hit -> HIT_PARTS.put(id, hit.getPartId()));
+            }
+        });
+    }
+
+    private static Mob enter(GameTestHelper context, String tag, int x) {
+        var identity = new Identity("tagged", EntityTypes.VILLAGER, HumanoidTier.MORTAL, tag, false);
+        var mob = born(context, identity, UUID.randomUUID());
+        mob.setPos(Vec3.atBottomCenterOf(context.absolutePos(new BlockPos(x, 2, 2))));
+        context.assertTrue(context.getLevel().addFreshEntity(mob), "夹具没有加入世界");
+        return mob;
+    }
+
+    private static void kill(GameTestHelper context, Mob mob, Player player) {
+        mob.setLastHurtByPlayer(player, HURT_BY_PLAYER_TICKS);
+        mob.die(mob.damageSources().playerAttack(player));
+        mob.discard();
+    }
+
+    private static long chestplates(GameTestHelper context, int x) {
+        var center = Vec3.atBottomCenterOf(context.absolutePos(new BlockPos(x, 2, 2)));
+        return context.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(center, center).inflate(DROP_RADIUS),
+                item -> item.getItem().is(Items.IRON_CHESTPLATE)).stream()
+                .mapToInt(item -> item.getItem().getCount())
+                .sum();
+    }
+
+    private static Mob born(GameTestHelper context, Identity identity, UUID id) {
+        var mob = create(context, identity, id);
+        HumanoidSpeciesBirths.birth(mob, identity.tier());
+        return mob;
+    }
+
+    private static Mob create(GameTestHelper context, Identity identity, UUID id) {
+        Mob mob = identity.type().create(context.getLevel(), EntitySpawnReason.COMMAND);
+        mob.setUUID(id);
+        mob.setPos(Vec3.atBottomCenterOf(context.absolutePos(BlockPos.ZERO)));
+        mob.setNoAi(true /* noAi */);
+        if (identity.tag() != null) {
+            mob.addTag(identity.tag());
+        }
+        if (identity.leader() && mob instanceof PatrollingMonster patrolling) {
+            patrolling.setPatrolLeader(true /* leader */);
+        }
+        return mob;
+    }
+
+    private static <T extends Mob> T reload(GameTestHelper context, T mob) {
+        var saved = HumanoidEntityNbt.save(mob);
+        mob.discard();
+        @SuppressWarnings("unchecked")
+        var restored = (T) mob.getType().create(context.getLevel(), EntitySpawnReason.LOAD);
+        HumanoidEntityNbt.load(restored, saved);
+        context.assertTrue(context.getLevel().addFreshEntity(restored), "读档夹具没有加入世界");
+        // 身体是头一回用到时才从存档恢复的；这里先走一遍恢复，读档路径上若补发盔甲才看得出来。
+        var species = HumanoidSpecies.fromEntityId(BuiltInRegistries.ENTITY_TYPE.getKey(restored.getType()).toString())
+                .orElseThrow();
+        HumanoidHealthHost.bodyState(restored, species, HumanoidFabric.now());
+        return restored;
+    }
+
+    private static int worn(Mob mob) {
+        int count = 0;
+        for (var slot : ARMOR) {
+            count += mob.getItemBySlot(slot).isEmpty() ? 0 : 1;
+        }
+        return count;
+    }
+
+    private static double dressedChance(BirthOutfit outfit) {
+        int total = outfit.looks().stream().mapToInt(BirthOutfit.Look::weight).sum();
+        int dressed = outfit.looks().stream().filter(look -> !look.pieces().isEmpty())
+                .mapToInt(BirthOutfit.Look::weight).sum();
+        return dressed / (double) total;
+    }
+
+    private static void near(GameTestHelper context, String label, int observed, double expected) {
+        double share = observed / (double) SAMPLE;
+        double tolerance = SIGMAS * Math.sqrt(expected * (1 - expected) / SAMPLE) + SLACK;
+        context.assertTrue(Math.abs(share - expected) <= tolerance,
+                label + " 比例 " + share + " 偏离表里的 " + expected + "（容差 " + tolerance + "）");
+    }
+
+    private static double average(List<Double> values) {
+        return values.stream().mapToDouble(Double::doubleValue).average().orElseThrow();
+    }
+
+    /**
+     * 别的用例只测自己的机制时用：出生按身份随机穿的盔甲会挡掉部位伤害、负重刷新会改移速，
+     * 而随机按 UUID 每次不同，不脱掉这些用例会时红时绿。
+     */
+    static void undress(Mob mob) {
+        for (var slot : new EquipmentSlot[] {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
+                EquipmentSlot.FEET}) {
+            mob.setItemSlot(slot, ItemStack.EMPTY);
+        }
+    }
+}

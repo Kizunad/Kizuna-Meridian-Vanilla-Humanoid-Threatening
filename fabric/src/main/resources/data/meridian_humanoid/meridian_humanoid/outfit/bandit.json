@@ -1,0 +1,88 @@
+{
+  "priority": 0,
+  "match": {
+    "species": [
+      "minecraft:pillager"
+    ]
+  },
+  "drop_chance": 0.085,
+  "wear": {
+    "least": 0.15,
+    "most": 1.0
+  },
+  "looks": [
+    {
+      "weight": 420
+    },
+    {
+      "weight": 230,
+      "pieces": {
+        "chest": [
+          "minecraft:leather_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 140,
+      "pieces": {
+        "chest": [
+          "minecraft:chainmail_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 60,
+      "pieces": {
+        "chest": [
+          "minecraft:iron_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 20,
+      "pieces": {
+        "chest": [
+          "minecraft:golden_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 50,
+      "pieces": {
+        "head": [
+          "minecraft:leather_helmet"
+        ],
+        "chest": [
+          "minecraft:chainmail_chestplate",
+          "minecraft:iron_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 40,
+      "pieces": {
+        "head": [
+          "minecraft:leather_helmet",
+          "minecraft:chainmail_helmet",
+          "minecraft:iron_helmet"
+        ]
+      }
+    },
+    {
+      "weight": 20,
+      "pieces": {
+        "legs": [
+          "minecraft:leather_leggings"
+        ]
+      }
+    },
+    {
+      "weight": 20,
+      "pieces": {
+        "feet": [
+          "minecraft:leather_boots"
+        ]
+      }
+    }
+  ]
+}

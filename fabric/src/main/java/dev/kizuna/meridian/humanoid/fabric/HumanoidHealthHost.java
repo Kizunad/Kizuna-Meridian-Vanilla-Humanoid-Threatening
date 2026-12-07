@@ -265,7 +265,9 @@ public final class HumanoidHealthHost implements BodyHealthHost {
             created = HumanoidBodyState.born(subject, worldSeed, region, now);
             created.selectDimension(entity.level().dimension().identifier().toString(), now);
             BirthVolumes.select(entity, species, created);
-            HumanoidWayfarerWeapons.equipAtBirth(entity, HumanoidTier.of(created.snapshot()));
+            var tier = HumanoidTier.of(created.snapshot());
+            HumanoidWayfarerWeapons.equipAtBirth(entity, tier);
+            BirthOutfits.dressAtBirth(entity, species, tier);
         }
         access.meridian$humanoidBody(created);
         return created;

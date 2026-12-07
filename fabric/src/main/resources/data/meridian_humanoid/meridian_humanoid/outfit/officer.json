@@ -1,0 +1,72 @@
+{
+  "priority": 0,
+  "match": {},
+  "drop_chance": 0.085,
+  "wear": {
+    "least": 0.7,
+    "most": 1.0
+  },
+  "looks": [
+    {
+      "weight": 200,
+      "pieces": {
+        "chest": [
+          "minecraft:chainmail_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 350,
+      "pieces": {
+        "chest": [
+          "minecraft:iron_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 250,
+      "pieces": {
+        "head": [
+          "minecraft:iron_helmet"
+        ],
+        "chest": [
+          "minecraft:iron_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 150,
+      "pieces": {
+        "head": [
+          "minecraft:iron_helmet"
+        ],
+        "chest": [
+          "minecraft:iron_chestplate"
+        ],
+        "legs": [
+          "minecraft:iron_leggings"
+        ],
+        "feet": [
+          "minecraft:iron_boots"
+        ]
+      }
+    },
+    {
+      "weight": 50,
+      "pieces": {
+        "head": [
+          "minecraft:chainmail_helmet"
+        ],
+        "chest": [
+          "minecraft:chainmail_chestplate"
+        ],
+        "legs": [
+          "minecraft:chainmail_leggings"
+        ],
+        "feet": [
+          "minecraft:chainmail_boots"
+        ]
+      }
+    }
+  ]
+}

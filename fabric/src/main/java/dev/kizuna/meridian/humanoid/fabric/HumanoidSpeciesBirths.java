@@ -50,5 +50,6 @@ public final class HumanoidSpeciesBirths {
         BirthVolumes.select(entity, species, body);
         access.meridian$humanoidBody(body);
         HumanoidWayfarerWeapons.equipAtBirth(entity, tier);
+        BirthOutfits.dressAtBirth(entity, species, HumanoidTier.of(body.snapshot()));
     }
 }

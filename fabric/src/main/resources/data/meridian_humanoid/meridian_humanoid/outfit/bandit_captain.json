@@ -1,0 +1,54 @@
+{
+  "priority": 20,
+  "match": {
+    "species": [
+      "minecraft:pillager",
+      "minecraft:vindicator"
+    ],
+    "patrol_leader": true
+  },
+  "drop_chance": 0.085,
+  "wear": {
+    "least": 0.5,
+    "most": 1.0
+  },
+  "looks": [
+    {
+      "weight": 100,
+      "pieces": {
+        "chest": [
+          "minecraft:leather_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 300,
+      "pieces": {
+        "chest": [
+          "minecraft:chainmail_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 350,
+      "pieces": {
+        "chest": [
+          "minecraft:iron_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 250,
+      "pieces": {
+        "head": [
+          "minecraft:chainmail_helmet",
+          "minecraft:iron_helmet"
+        ],
+        "chest": [
+          "minecraft:chainmail_chestplate",
+          "minecraft:iron_chestplate"
+        ]
+      }
+    }
+  ]
+}

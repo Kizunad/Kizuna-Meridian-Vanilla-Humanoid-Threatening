@@ -1,0 +1,83 @@
+{
+  "priority": 20,
+  "match": {
+    "species": [
+      "minecraft:villager"
+    ],
+    "any_tag": [
+      "meridian_humanoid.duty.guard_village",
+      "meridian_humanoid.duty.melee_guard"
+    ]
+  },
+  "drop_chance": 0.085,
+  "wear": {
+    "least": 0.6,
+    "most": 1.0
+  },
+  "looks": [
+    {
+      "weight": 250
+    },
+    {
+      "weight": 200,
+      "pieces": {
+        "chest": [
+          "minecraft:leather_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 250,
+      "pieces": {
+        "chest": [
+          "minecraft:chainmail_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 200,
+      "pieces": {
+        "chest": [
+          "minecraft:iron_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 60,
+      "pieces": {
+        "head": [
+          "minecraft:iron_helmet"
+        ],
+        "chest": [
+          "minecraft:iron_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 30,
+      "pieces": {
+        "head": [
+          "minecraft:iron_helmet"
+        ],
+        "chest": [
+          "minecraft:iron_chestplate"
+        ],
+        "legs": [
+          "minecraft:iron_leggings"
+        ],
+        "feet": [
+          "minecraft:iron_boots"
+        ]
+      }
+    },
+    {
+      "weight": 10,
+      "pieces": {
+        "head": [
+          "minecraft:chainmail_helmet",
+          "minecraft:iron_helmet"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "priority": 0,
+  "match": {
+    "species": [
+      "minecraft:evoker",
+      "minecraft:illusioner"
+    ]
+  },
+  "drop_chance": 0.085,
+  "wear": {
+    "least": 0.4,
+    "most": 1.0
+  },
+  "looks": [
+    {
+      "weight": 850
+    },
+    {
+      "weight": 100,
+      "pieces": {
+        "chest": [
+          "minecraft:leather_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 50,
+      "pieces": {
+        "chest": [
+          "minecraft:chainmail_chestplate"
+        ]
+      }
+    }
+  ]
+}

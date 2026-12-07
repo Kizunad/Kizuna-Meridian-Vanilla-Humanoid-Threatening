@@ -9,6 +9,7 @@ final class HumanoidErrors {
     static final String CRISIS = "招敌配置无效";
     static final String CRISIS_RECORD = "招敌记录无效";
     static final String ORIGIN = "出身天赋无效";
+    static final String OUTFIT = "出生穿戴表无效";
     static final String TEMPLATE = "非人体模板缺少出生生成器";
 
     private HumanoidErrors() {

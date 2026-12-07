@@ -1023,6 +1023,8 @@ public final class HumanoidTechniqueGameTest {
         var request = new HumanoidBodyGenerator.GenerationRequest(
                 HumanoidSpecies.VINDICATOR, variant, id, region.inventory(), HumanoidFabric.now());
         bind(mob, HumanoidFabric.generator().generate(request, context.getLevel().getSeed()));
+        // 这里只测施放倍率，出生盔甲的负重刷新会改移速。
+        BirthOutfitGameTest.undress(mob);
         return mob;
     }
 

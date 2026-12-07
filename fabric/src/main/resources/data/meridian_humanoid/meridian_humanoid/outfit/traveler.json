@@ -1,0 +1,42 @@
+{
+  "priority": 0,
+  "match": {
+    "species": [
+      "minecraft:wandering_trader"
+    ]
+  },
+  "drop_chance": 0.085,
+  "wear": {
+    "least": 0.3,
+    "most": 0.9
+  },
+  "looks": [
+    {
+      "weight": 850
+    },
+    {
+      "weight": 110,
+      "pieces": {
+        "chest": [
+          "minecraft:leather_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 25,
+      "pieces": {
+        "feet": [
+          "minecraft:leather_boots"
+        ]
+      }
+    },
+    {
+      "weight": 15,
+      "pieces": {
+        "head": [
+          "minecraft:leather_helmet"
+        ]
+      }
+    }
+  ]
+}

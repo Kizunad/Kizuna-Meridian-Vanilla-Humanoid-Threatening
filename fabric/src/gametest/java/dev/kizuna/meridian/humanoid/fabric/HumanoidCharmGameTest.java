@@ -316,6 +316,8 @@ public final class HumanoidCharmGameTest {
         mob.setNoAi(true /* noAi */);
         mob.setPersistenceRequired();
         HumanoidSpeciesBirths.birth(mob, tier);
+        // 药封用例比较移速前后值，出生盔甲的负重刷新会在中途改移速。
+        BirthOutfitGameTest.undress(mob);
         context.getLevel().addFreshEntity(mob);
         alignDecisionPhase(mob);
         return mob;

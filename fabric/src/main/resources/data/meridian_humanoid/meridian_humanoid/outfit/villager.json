@@ -1,0 +1,64 @@
+{
+  "priority": 0,
+  "match": {
+    "species": [
+      "minecraft:villager"
+    ],
+    "tiers": [
+      "mortal"
+    ]
+  },
+  "drop_chance": 0.085,
+  "wear": {
+    "least": 0.4,
+    "most": 1.0
+  },
+  "looks": [
+    {
+      "weight": 920
+    },
+    {
+      "weight": 55,
+      "pieces": {
+        "chest": [
+          "minecraft:leather_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 12,
+      "pieces": {
+        "chest": [
+          "minecraft:chainmail_chestplate"
+        ]
+      }
+    },
+    {
+      "weight": 5,
+      "pieces": {
+        "head": [
+          "minecraft:leather_helmet"
+        ]
+      }
+    },
+    {
+      "weight": 5,
+      "pieces": {
+        "feet": [
+          "minecraft:leather_boots"
+        ]
+      }
+    },
+    {
+      "weight": 3,
+      "pieces": {
+        "head": [
+          "minecraft:leather_helmet"
+        ],
+        "chest": [
+          "minecraft:leather_chestplate"
+        ]
+      }
+    }
+  ]
+}

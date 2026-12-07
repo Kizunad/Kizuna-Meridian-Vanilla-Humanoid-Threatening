@@ -1,0 +1,6 @@
+{
+  "match": {},
+  "drop_chance": 1.0,
+  "wear": {"least": 1.0, "most": 1.0},
+  "looks": [{"weight": 1, "pieces": {"chest": ["minecraft:iron_chestplate"]}}]
+}

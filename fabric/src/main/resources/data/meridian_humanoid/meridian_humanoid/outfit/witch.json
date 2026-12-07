@@ -1,0 +1,26 @@
+{
+  "priority": 0,
+  "match": {
+    "species": [
+      "minecraft:witch"
+    ]
+  },
+  "drop_chance": 0.085,
+  "wear": {
+    "least": 0.3,
+    "most": 1.0
+  },
+  "looks": [
+    {
+      "weight": 940
+    },
+    {
+      "weight": 60,
+      "pieces": {
+        "chest": [
+          "minecraft:leather_chestplate"
+        ]
+      }
+    }
+  ]
+}
