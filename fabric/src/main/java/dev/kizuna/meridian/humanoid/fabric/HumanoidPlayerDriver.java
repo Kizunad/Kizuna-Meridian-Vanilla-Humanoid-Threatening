@@ -15,7 +15,7 @@ import net.minecraft.world.phys.Vec3;
 /** 用玩家真实身体和功法库选式，返回意图，不直接改玩家位置或扣费。 */
 public final class HumanoidPlayerDriver implements PlayerControlDriver {
     private static final int MAX_REQUEST_BYTES = 4 * 1_024 * 1_024;
-    private static final long TTL_TICKS = 4;
+    private static final int TTL_TICKS = 4;
     private static final double FOLLOW_DISTANCE = 2;
     private static final double SPRINT_DISTANCE = 6;
     private static final double QUARTER_TURN = 90;
@@ -74,27 +74,31 @@ public final class HumanoidPlayerDriver implements PlayerControlDriver {
             return intent.build();
         }
         aim(player, destination.getEyePosition(), intent);
-        act(player, request, opponent, destination, intent);
+        int steady = act(player, request, opponent, destination, intent);
+        // 有效期也是 Human 的决策间隔：期内原样重放，走路时不超过走到下一个路点的 tick 数。
+        intent.setValidUntilTick(tick + Math.min(TTL_TICKS, steady));
         return intent.build();
     }
 
-    private static void act(ServerPlayer player, ControlRequest request, LivingEntity opponent,
-                            LivingEntity destination, ControlIntent.Builder intent) {
-        // 先按当前身体挑选可支付的战斗式，已在近战距离就站定，否则沿有界路径接近。
+    private static int act(ServerPlayer player, ControlRequest request, LivingEntity opponent,
+                           LivingEntity destination, ControlIntent.Builder intent) {
+        // 先按当前身体挑选可支付的战斗式，已在近战距离就站定，否则沿有界路径接近；返回走向能原样用几个 tick。
         var body = BodyProtobuf.fromMessage(request.getBody());
         if (opponent != null) {
             HumanoidPlayerTechniques.choose(request, body, player, opponent).ifPresent(intent::setTechnique);
             if (player.isWithinEntityInteractionRange(opponent, 0) && player.hasLineOfSight(opponent)) {
                 intent.setAttackUuid(opponent.getStringUUID());
-                return;
+                return TTL_TICKS;
             }
         }
         double distanceSquared = player.distanceToSqr(destination);
-        if (distanceSquared > FOLLOW_DISTANCE * FOLLOW_DISTANCE) {
-            HumanoidPlayerPath.move(player, destination.position(), body, intent);
-            intent.setSprint(distanceSquared > SPRINT_DISTANCE * SPRINT_DISTANCE
-                    && intent.getForward() >= SPRINT_FORWARD_MINIMUM);
+        if (distanceSquared <= FOLLOW_DISTANCE * FOLLOW_DISTANCE) {
+            return TTL_TICKS;
         }
+        int steady = HumanoidPlayerPath.move(player, destination.position(), body, intent);
+        intent.setSprint(distanceSquared > SPRINT_DISTANCE * SPRINT_DISTANCE
+                && intent.getForward() >= SPRINT_FORWARD_MINIMUM);
+        return steady;
     }
 
     static void aim(ServerPlayer player, Vec3 target, ControlIntent.Builder intent) {
