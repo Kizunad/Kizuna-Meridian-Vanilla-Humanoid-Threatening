@@ -168,12 +168,16 @@ public final class HumanoidBrain {
     }
 
     private static Optional<LivingEntity> threat(Mob mob, HumanoidMind mind) {
-        // 被魅惑的只打施术者指定的对手；招敌派来的只盯那名玩家，撤走的谁也不打；其余综合打分选。
+        // 被魅惑的只打施术者指定的对手；招敌派来的只盯那名玩家，撤走的、走来路上的谁也不打；其余综合打分选。
         if (HumanoidCharmController.controlled(mob)) {
             return Optional.ofNullable(HumanoidCharmController.opponent(mob));
         }
         if (CrisisRaiders.sent(mob)) {
             return CrisisRaiders.quarry(mob);
+        }
+        if (HumanoidApproaches.onTheWay(mob)) {
+            // 走来路上的来客谁也不打，到了以后由发起方决定。
+            return Optional.empty();
         }
         return HumanoidThreats.choose(mob, config.threat(), mind.opponent());
     }

@@ -21,7 +21,7 @@ def reproClasses = [
                'HumanoidEvokerGameTest', 'HumanoidAdvancementGameTest',
                'HumanoidFieldNotesGameTest', 'HumanoidCrisisGameTest',
                'HumanoidCrisisFeudGameTest', 'HumanoidOriginTalentGameTest', 'HumanoidCrisisRaidGameTest',
-               'HumanoidCrisisOutcomeGameTest', 'HumanoidReceiptGameTest', 'RetiredRaidGameTest', 'HumanoidCrisisOmenGameTest',
+               'HumanoidCrisisOutcomeGameTest', 'HumanoidApproachGameTest', 'HumanoidReceiptGameTest', 'RetiredRaidGameTest', 'HumanoidCrisisOmenGameTest',
                'HumanoidVolumeSourcesGameTest', 'InheritanceGameTest', 'HumanoidInnateGameTest'],
         'inheritance-save': ['InheritanceRestartGameTest'],
         'inheritance-load': ['InheritanceRestartGameTest'],

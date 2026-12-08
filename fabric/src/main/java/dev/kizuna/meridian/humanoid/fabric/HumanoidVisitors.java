@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
@@ -33,6 +34,7 @@ public final class HumanoidVisitors {
                 entity.addTag("meridian.no_taunt");
             }
         });
+        HumanoidApproaches.register();
     }
 
     public static Optional<Villager> arrive(ServerLevel level, BlockPos feet, UUID visit, Component name) {
@@ -79,6 +81,22 @@ public final class HumanoidVisitors {
             return Optional.of(guest);
         }
         return Optional.empty();
+    }
+
+    /**
+     * 从远处走来：在所有玩家都看不见的地方、离这名玩家 32–64 格处生成，自己走到他身边 5 格内停下、转向他、关掉 AI。
+     * 走不到就转成撤走。找不到看不见又走得到的落脚点、或全服在路上的来客已满时为空，发起方过一会儿再试。
+     * 走到哪一步看 {@link HumanoidApproaches#phase}；接管后调 {@link HumanoidApproaches#release}。
+     */
+    public static <T extends Mob> Optional<T> approach(ServerPlayer player, UUID visit, Component name,
+                                                       Guest<T> form) {
+        return approach(player, visit, name, form, HumanoidApproaches.Plan.DEFAULT);
+    }
+
+    /** 同上，距离和时限由发起方定。 */
+    public static <T extends Mob> Optional<T> approach(ServerPlayer player, UUID visit, Component name,
+                                                       Guest<T> form, HumanoidApproaches.Plan plan) {
+        return HumanoidApproaches.approach(player, visit, name, form, plan);
     }
 
     private static boolean passable(ServerLevel level, BlockPos pos) {
@@ -142,6 +160,10 @@ public final class HumanoidVisitors {
         if (target == null || !guest.entityTags().contains(VISITOR)) {
             return true;
         }
+        if (HumanoidApproaches.onTheWay(guest)) {
+            // 走来路上的来客只接受清空目标。
+            return false;
+        }
         for (String tag : guest.entityTags()) {
             if (tag.startsWith(OPPONENT)) {
                 return tag.equals(OPPONENT + target.getStringUUID());
@@ -174,5 +196,10 @@ public final class HumanoidVisitors {
             guest.setNoAi(false /* noAi */);
             CrisisRaiders.withdraw(guest, owner);
         }
+    }
+
+    /** 这位访客是不是已经在撤（{@link #withdraw} 以后、走远消失以前）。 */
+    public static boolean withdrawing(Mob guest) {
+        return CrisisRaiders.retreating(guest);
     }
 }
