@@ -38,6 +38,7 @@
     "meridian_origin": "*",
     "meridian_witch": "*",
     "meridian_technique": "*",
+    "meridian_currency": "*",
     "meridian_door_breaker": "*",
     "meridian_peddler": "*",
     "meridian_wayfarer": "*",

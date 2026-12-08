@@ -110,6 +110,23 @@ public final class CrisisHeat {
                 && ready && quiet(record, rules.frequency());
     }
 
+    /** 路遇两场之间至少隔两日（在线时间）。 */
+    public static final long ROAD_REST_TICKS = 2 * CrisisRules.DAY_TICKS;
+    /** 从没遇过路遇、也没打过来犯的人，在线满这么久就可以遇上第一场（用户 12-04 定：开局宽限 10 分钟）。 */
+    public static final long ROAD_OPENING_TICKS = 10 * 60 * 20;
+
+    /**
+     * 路遇（生人仓的路上来人、江湖路的倒地修士、书摊、黑店、孤星路上的麻烦）能不能来：
+     * 从没了结过的看开局宽限，了结过的看离上一场是否满两日。来犯另看 {@link #quiet}。
+     */
+    public static boolean roadQuiet(long now, long roadSettledAt, long settledAt) {
+        long last = Math.max(roadSettledAt, settledAt);
+        if (last == 0) {
+            return now >= ROAD_OPENING_TICKS;
+        }
+        return now - last >= ROAD_REST_TICKS;
+    }
+
     public static boolean quiet(CrisisRecord record, CrisisRules.Frequency frequency) {
         // 过了开局保护期；打过的话离上一场了结也过了最短间隔。通用招敌和出身的仇家都看这一条。
         long now = record.getOnlineTicks();

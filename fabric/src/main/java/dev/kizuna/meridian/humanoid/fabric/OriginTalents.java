@@ -4,12 +4,14 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.kizuna.meridian.human.fabric.BasicBreathingGrant;
+import dev.kizuna.meridian.human.fabric.HumanRevivalLines;
 import dev.kizuna.meridian.humanoid.server.OriginVolumes;
 import dev.kizuna.meridian.origin.fabric.OriginEntrypoint;
 import dev.kizuna.meridian.origin.fabric.OriginRegistrar;
 import dev.kizuna.meridian.origin.fabric.OriginTalentType;
 import dev.kizuna.meridian.origin.fabric.Origins;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.TechniqueLearned;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +45,8 @@ public final class OriginTalents implements OriginEntrypoint {
     /** 村民声望这一类。 */
     public static final OriginTalentType<VillagerStanding> VILLAGER_STANDING = OriginTalentType.standing(
             Identifier.parse("meridian_humanoid:villager_standing"), STANDING);
+    static final Identifier REBORN = Identifier.parse("meridian_humanoid:reborn");
+    static final String REVIVAL_LINE = "meridian_humanoid.revival.weak.reborn.";
     private static final OriginTalentType<Unit> BASIC_BREATHING = OriginTalentType.standing(
             Identifier.parse("meridian_humanoid:basic_breathing"), MapCodec.unit(Unit.INSTANCE).codec());
 
@@ -64,6 +68,9 @@ public final class OriginTalents implements OriginEntrypoint {
                 });
         Origins.CHOSEN.register((player, origin) -> refreshBreathing(player));
         Origins.READY.register((player, origin) -> refreshBreathing(player));
+        // 重生归来复活时可以抽到的三句专属虚弱提示（用户 12-04 定），和 Human 的通用句混在一起抽。
+        HumanRevivalLines.register(player -> Origins.chosen(player).filter(origin -> origin.id().equals(REBORN)).isPresent(),
+                List.of(REVIVAL_LINE + 1, REVIVAL_LINE + 2, REVIVAL_LINE + 3));
     }
 
     private static void refreshBreathing(ServerPlayer player) {
@@ -95,7 +102,9 @@ public final class OriginTalents implements OriginEntrypoint {
 
     static void learn(ServerPlayer player, StartingVolume params) {
         // 走功法服务的正式学卷，已经会了就不变；身体宿主不在、前置卷没会时抛，出身附属下次进服再发。
+        // 学会以后和读卷轴一样收尾：第一次学卷讲槽位用法、推研习横幅、触发功法谱进度（走查 D8）。
         TechniqueFabric.service().learn(player.getUUID(), params.volume());
+        TechniqueLearned.announce(player, params.volume());
     }
 
     /** 出身给这名玩家的村民声望，几条相加；没选出身是 0。读的是出身附属的内存缓存。 */

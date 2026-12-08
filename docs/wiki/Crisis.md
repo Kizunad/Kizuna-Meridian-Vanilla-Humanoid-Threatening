@@ -82,6 +82,9 @@
 本仓经同一个入口登记以下出身天赋（`fabric/.../OriginTalents.java`）。
 
 - `meridian_humanoid:starting_volume`，一次性，参数 `{"volume": "<卷 ID>"}`：选定出身时经功法服务学会这一卷，已经会了不变。
+  学会后调功法库的 `TechniqueLearned.announce`，和读卷轴一样：第一次学会任何一卷时讲一次槽位用法、推研习横幅、触发 `volume_learned`。
+- 重生归来选定时另给 90 文铜钱（`advancement/starter_purse/reborn.json` → `loot_table/starter_purse/reborn.json`，只给一次，旧档不补）。
+- 重生归来复活时，Human 的通用虚弱句里混进三句重生专属的（`meridian_humanoid.revival.weak.reborn.1–3`，登记在 `OriginTalents.initialize`）。
   身体宿主不在、前置卷没会时这次不算发成，出身附属下次进服再发。一个出身写几条就按写的先后学。
   这一类放在本仓不放功法库：出身附属要 Human 或本仓的身体宿主才能初始化，功法库自己的测试装配里没有。
 - `meridian_humanoid:villager_standing`，常驻，参数 `{"reputation": <-100..100>}`：加在原版 `Villager.getPlayerReputation` 的返回值上
@@ -287,7 +290,7 @@
 
 身体的来犯记录另存本人亲手杀死的成年生人。死亡回调确认死者与责任玩家，保存死者 UUID、当时的名字或物种称谓和玩家在线时刻。可作父亲的物种由实体类型标签 `meridian_humanoid:possible_fathers` 指定，幼体和剧情少年排除。双方首次有实际损伤的交手决定先手，证据随原实体保存；没有证据的死亡仍可入案，不能用来说父亲先出手。Story 用这份记录安排寻仇，旧档从今后的实际死亡开始积累。
 
-Story 用 `CrisisEncounters.requestRoad(player, party, ticket)` 递交玩家自己递增的行路签号。完整来犯已排上或此刻该到期时优先，两类收场后各留两个在线日。受理要求主世界生存玩家、有空场和可达的隐蔽落点；白天也能到场。未能落地可以持原签再试，已受理的签保存在身体里。玩家凭本次签号换道时，`leaveRoad` 沿用逃脱与撤队。
+Story 用 `CrisisEncounters.requestRoad(player, party, ticket)` 递交玩家自己递增的行路签号。完整来犯已排上或此刻该到期时优先，两类收场后各留两个在线日；从没收场过的玩家在线满 10 分钟就受理第一签（`CrisisHeat.roadQuiet`，江湖路的路遇也用这一条）。受理要求主世界生存玩家、有空场和可达的隐蔽落点；白天也能到场。未能落地可以持原签再试，已受理的签保存在身体里。玩家凭本次签号换道时，`leaveRoad` 沿用逃脱与撤队。
 
 轻场胜、逃、负分别写回当前场的结果，只更新行路的次数和冷却。完整招敌的静默时刻、风声、仇家拨数和记仇者照原记录保留。战果订阅同时匹配来源、队伍和仇家；缺省来源仍指完整来犯。玩家下线时在服务端从在线名单移除前写回战果并清走来人。
 

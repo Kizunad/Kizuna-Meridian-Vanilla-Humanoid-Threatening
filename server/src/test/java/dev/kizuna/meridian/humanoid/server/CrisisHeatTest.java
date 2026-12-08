@@ -75,4 +75,17 @@ public class CrisisHeatTest {
         assertEquals(Band.TRUE_FEW, CrisisHeat.band(new Observation(true, 11), RULES.strength()));
         assertEquals(Band.TRUE_MANY, CrisisHeat.band(new Observation(true, 12), RULES.strength()));
     }
+
+    @Test
+    public void roadOpensTenMinutesIntoAFreshGameThenRestsTwoDays() {
+        // 开局：在线满 10 分钟就能遇第一场路遇，不再等两日（走查 W1，用户 12-04 定）。
+        long tenMinutes = 10 * 60 * 20;
+        assertFalse(CrisisHeat.roadQuiet(tenMinutes - 1, 0, 0));
+        assertTrue(CrisisHeat.roadQuiet(tenMinutes, 0, 0));
+        // 遇过以后，离上一场（路遇或来犯，取晚的）照旧隔满两日。
+        long last = 3 * DAY;
+        assertFalse(CrisisHeat.roadQuiet(last + 2 * DAY - 1, last, 0));
+        assertFalse(CrisisHeat.roadQuiet(last + 2 * DAY - 1, 0, last));
+        assertTrue(CrisisHeat.roadQuiet(last + 2 * DAY, last, DAY));
+    }
 }

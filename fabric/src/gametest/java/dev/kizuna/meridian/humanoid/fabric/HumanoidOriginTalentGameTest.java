@@ -8,6 +8,7 @@ import static dev.kizuna.meridian.humanoid.fabric.CrisisGameTests.waitUntil;
 
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
+import dev.kizuna.meridian.human.fabric.HumanRevivalLines;
 import dev.kizuna.meridian.humanoid.server.CrisisHeat;
 import dev.kizuna.meridian.humanoid.server.CrisisFeuds;
 import dev.kizuna.meridian.humanoid.server.CrisisRules;
@@ -20,6 +21,7 @@ import dev.kizuna.meridian.origin.fabric.OriginNetworking;
 import dev.kizuna.meridian.origin.protocol.pb.OriginMessages.OriginChoice;
 import dev.kizuna.meridian.origin.server.OriginDraw;
 import dev.kizuna.meridian.origin.server.OriginRecords;
+import dev.kizuna.meridian.technique.fabric.TechniqueLearned;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
@@ -43,6 +45,7 @@ public final class HumanoidOriginTalentGameTest {
     private static final String REBORN_VOLUME = "meridian_basic_techniques:later_breathing_volume";
     private static final String DOOR_BREAKER_UPPER = "meridian_door_breaker:upper";
     private static final int REPUTATION_BONUS = 20;
+    private static final int REBORN_COINS = 90;
     private static final BlockPos VILLAGER_AT = new BlockPos(1, 2, 1);
     private static final long SEED = 1;
     private static final int FIRST_MIN = 6;
@@ -81,6 +84,32 @@ public final class HumanoidOriginTalentGameTest {
                     finish(context, second);
                 });
             });
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void rebornStartsWithNinetyCoinsItsOwnRevivalLinesAndSlotHelp(GameTestHelper context) {
+        // 用户 12-04 定：重生开局九十文；复活虚弱句里有重生自己的三句；出身授卷和读卷一样讲一次槽位用法（走查 D8）。
+        var fixture = offeredReborn(context);
+        var player = fixture.player();
+        waitUntil(context, () -> attached(player), () -> {
+            check(context, !HumanRevivalLines.candidates(player).contains(OriginTalents.REVIVAL_LINE + 1),
+                    "没选出身就有重生的复活句");
+            var choice = OriginChoice.newBuilder().setId(REBORN).build();
+            player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(
+                    OriginNetworking.CHOOSE.payload(choice.toByteArray())));
+            var copper = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(
+                    Identifier.parse("meridian_currency:copper_cash"));
+            int coins = player.getInventory().countItem(copper);
+            check(context, coins == REBORN_COINS, "重生开局铜钱 " + coins + " 文，应为 " + REBORN_COINS);
+            var lines = HumanRevivalLines.candidates(player);
+            for (int index = 1; index <= 3; index++) {
+                String key = OriginTalents.REVIVAL_LINE + index;
+                check(context, lines.contains(key), "重生的复活句缺 " + key);
+                check(context, Language.getInstance().has(key), "重生的复活句没有译文 " + key);
+            }
+            check(context, player.entityTags().contains(TechniqueLearned.SLOT_HELP_TAG), "出身授卷没有讲槽位用法");
+            finish(context, fixture);
         });
     }
 

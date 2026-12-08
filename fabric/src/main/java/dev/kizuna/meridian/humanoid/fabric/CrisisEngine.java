@@ -38,7 +38,6 @@ final class CrisisEngine {
     static final int STEP_TICKS = 20;
     private static final int OBSERVE_TICKS = 100;
     private static final int FLUSH_TICKS = 1200;
-    private static final long ROAD_REST = 2 * CrisisRules.DAY_TICKS;
     private static final Logger LOGGER = LoggerFactory.getLogger("meridian_humanoid/crisis");
     private final CrisisRules rules;
     private final CrisisBodies bodies;
@@ -140,9 +139,8 @@ final class CrisisEngine {
                 || player.level().dimension() != Level.OVERWORLD) {
             return false;
         }
-        long last = Math.max(record.getRoadSettledAt(), record.getSettledAt());
         long now = record.getOnlineTicks();
-        if (now - last < ROAD_REST) {
+        if (!CrisisHeat.roadQuiet(now, record.getRoadSettledAt(), record.getSettledAt())) {
             return false;
         }
         var pending = Pending.newBuilder()

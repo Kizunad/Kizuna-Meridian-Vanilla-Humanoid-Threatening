@@ -1,0 +1,11 @@
+{
+  "criteria": {
+    "chosen": {
+      "trigger": "meridian_origin:chosen",
+      "conditions": {"origin": "meridian_humanoid:reborn"}
+    }
+  },
+  "rewards": {
+    "loot": ["meridian_humanoid:starter_purse/reborn"]
+  }
+}

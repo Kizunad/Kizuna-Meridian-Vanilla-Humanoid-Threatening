@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:advancement_reward",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [{"type": "minecraft:item", "name": "meridian_currency:copper_cash", "functions": [{"function": "minecraft:set_count", "count": 90}]}]
+    }
+  ]
+}
