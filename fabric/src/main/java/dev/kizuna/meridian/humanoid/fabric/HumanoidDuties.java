@@ -59,7 +59,7 @@ public final class HumanoidDuties {
 
     /**
      * 任职时把两臂肌肉的训练成长抬到给定值（游炁、真炁各一个数），只升不降；凡人不动。
-     * 身体这一刻读不到（不是已认领的生人、世界没接好、区域服务不可用）时返回 false，调用方下一 tick 再来。
+     * 身体这一刻读不到（不是已认领的生人、世界没接好、区域服务不可用、功法库找不到它）时返回 false，调用方下一 tick 再来。
      */
     public static boolean trainArms(LivingEntity entity, double wanderingQiGrowth, double trueQiGrowth) {
         // 档位按需出生后从身体读回；成长直接记进身体，随身体存盘。
@@ -106,11 +106,8 @@ public final class HumanoidDuties {
         if (!HumanoidFabric.isReady() || HumanoidSpeciesHooks.claimed(entity).isEmpty()) {
             return Optional.empty();
         }
-        // 准备会话要给它发学卷，学卷经功法库按 UUID 找宿主，条件和 HumanoidTechniqueHost 应答 inspect 时一样：
-        // 世界里按 UUID 找得到的就是它本人，正文读完了、没读坏。不满足就先不准备，免得学卷那一步抛「没有功法宿主」。
-        var access = (HumanoidEntityAccess) entity;
-        if (HumanoidFabric.findEntity(entity.getUUID()) != entity || access.meridian$humanoidLoading()
-                || access.meridian$humanoidLoadFailed()) {
+        // 功法库这一刻找不到它就先不准备，免得学卷那一步抛「没有功法宿主」；和职守档位同一个判定。
+        if (!HumanoidTiers.reachable(entity)) {
             return Optional.empty();
         }
         try {

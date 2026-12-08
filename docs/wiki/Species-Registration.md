@@ -26,7 +26,7 @@ Threatening 内置七种原版生人。其他模组可以在初始化时登记�
 | `HumanoidSpeciesBirths`（fabric） | `static void birth(LivingEntity, HumanoidTier)` | 实体创建、就位后，加入世界前调用，按指定档位出生身体 |
 | `HumanoidSpawns`（fabric） | `static void registerPlacement(HumanoidSpecies, Placement)` | 登记物种的 `/meridian humanoid spawn` 放置钩子；钩子创建实体、调用 `birth` 后加入世界并返回实体，内置物种与重复登记被拒绝 |
 | `HumanoidTier`（server） | `MORTAL` / `WANDERING_QI` / `TRUE_QI`，`static HumanoidTier of(BodySnapshot)` | 出生档位，可从身体快照读回 |
-| `HumanoidTiers`（fabric） | `static Optional<HumanoidTier> of(LivingEntity)` | 查一个在世界里的生人是哪一档；身体还没出生的按需出生。不是已认领的生人、世界没接好、区域服务这一刻不可用时为空，下一 tick 再问 |
+| `HumanoidTiers`（fabric） | `static Optional<HumanoidTier> of(LivingEntity)` | 查一个在世界里的生人是哪一档；身体还没出生的按需出生。不是已认领的生人、世界没接好、区域服务这一刻不可用、功法库这一刻找不到它（还没加进世界、在出了视距的区块里、正文还在读或读坏了）时为空，不抛异常，下一 tick 再问 |
 | `HumanoidDuties`（fabric） | `standGround(LivingEntity, boolean)`、`standsGround(LivingEntity)`、`guardVillage(LivingEntity, boolean)`、`guardsVillage(LivingEntity)`、`trainArms(LivingEntity, double, double)`、`trainLimbs(LivingEntity, double, double)`、`hasBody(LivingEntity)`、`ensureOpened(LivingEntity, String)` | 给生人挂、撤「职守」：不退；守村（多认声望极差的玩家和袭击队伍，遭袭击时到钟边守着）；任职时把两臂肌肉的训练成长抬到给定值；按给定值抬两臂两腿（不分档位，给成长记在别处的人物用；不要求是生人，认领了身体的都抬）；`hasBody` 问有没有读得到的身体（同样不要求是生人）；某类经脉一条都没开时保底开一条。见计划文档「职守」 |
 | `HumanoidTargets`（fabric） | `static void registerDowned(Predicate<LivingEntity>)` | 登记一种「对手倒地」的判断，大脑选式时据此给出 `TARGET_DOWNED`；功法库的倒地僵直不用登记。在模组初始化时调用 |
 

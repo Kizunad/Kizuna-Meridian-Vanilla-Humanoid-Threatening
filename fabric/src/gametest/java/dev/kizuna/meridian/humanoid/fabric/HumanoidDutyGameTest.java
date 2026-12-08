@@ -4,6 +4,7 @@ import dev.kizuna.meridian.humanoid.server.HumanoidTier;
 import dev.kizuna.meridian.protocol.pb.BodyMessages;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.MeridianOpeningStage;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
@@ -89,12 +90,7 @@ public final class HumanoidDutyGameTest {
         // 真炁村民必学三卷，学卷要经功法库按 UUID 在世界里找它：还没加进世界时找不到，
         // hasBody、trainLimbs 都返回 false、不往外抛（原来会抛「实体没有功法宿主」，在服务器 tick 里就是崩服）；
         // 加进世界以后再问就有了，照抬。剧情里在出了视距的区块到场的人物走的是同一处。
-        Villager villager = EntityTypes.VILLAGER.create(context.getLevel(), EntitySpawnReason.COMMAND);
-        Vec3 position = Vec3.atBottomCenterOf(context.absolutePos(POS));
-        villager.setUUID(UUID.randomUUID());
-        villager.snapTo(position.x, position.y, position.z, 0, 0);
-        villager.setNoAi(true /* aiDisabled */);
-        HumanoidSpeciesBirths.birth(villager, HumanoidTier.TRUE_QI);
+        Villager villager = unplaced(context, HumanoidTier.TRUE_QI);
         context.assertTrue(!HumanoidDuties.hasBody(villager), "世界里还找不到的个体却说有身体");
         context.assertTrue(!HumanoidDuties.trainLimbs(villager, ARM_GROWTH, LEG_GROWTH), "世界里还找不到的个体却抬成了");
         context.assertTrue(context.getLevel().addFreshEntity(villager), "村民未加入世界");
@@ -104,6 +100,33 @@ public final class HumanoidDutyGameTest {
         verify(context, villager, before, ARM_GROWTH, LEG_GROWTH, "加进世界以后");
         villager.discard();
         context.succeed();
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void tierOfABodyTheTechniqueLibraryCannotFindIsEmptyAndNothingIsThrown(GameTestHelper context) {
+        // 职守档位和 hasBody 是同一个判定：功法库找不到的个体查档位为空、不往外抛，靠档位的 trainArms、ensureOpened 也返回 false。
+        // 两种找不到各验一次：还没加进世界的（原来会抛「实体没有功法宿主」）；加进了世界、正文还在读的。读完以后照常查得到、抬得动。
+        Villager villager = unplaced(context, HumanoidTier.TRUE_QI);
+        unreadable(context, villager, "还没加进世界");
+        context.assertTrue(context.getLevel().addFreshEntity(villager), "村民未加入世界");
+        var access = (HumanoidEntityAccess) villager;
+        access.meridian$beginHumanoidLoading();
+        unreadable(context, villager, "正文还在读");
+        access.meridian$finishHumanoidLoading();
+        context.assertTrue(HumanoidTiers.of(villager).equals(Optional.of(HumanoidTier.TRUE_QI)),
+                "读完以后查到的档位是 " + HumanoidTiers.of(villager));
+        List<BodyMessages.TissueState> before = body(villager).getTissueStatesList();
+        context.assertTrue(HumanoidDuties.trainArms(villager, WANDERING_GROWTH, TRUE_QI_GROWTH), "读完以后任职没成");
+        verify(context, villager, before, TRUE_QI_GROWTH, "读完以后");
+        villager.discard();
+        context.succeed();
+    }
+
+    private static void unreadable(GameTestHelper context, Villager villager, String when) {
+        // 查不到档位，两个靠档位的入口都说这一刻读不到；三样都不抛。
+        context.assertTrue(HumanoidTiers.of(villager).isEmpty(), when + "的个体查到了档位：" + HumanoidTiers.of(villager));
+        context.assertTrue(!HumanoidDuties.trainArms(villager, WANDERING_GROWTH, TRUE_QI_GROWTH), when + "的个体却任职成了");
+        context.assertTrue(!HumanoidDuties.ensureOpened(villager, HAND_MERIDIAN), when + "的个体却保底开了脉");
     }
 
     @GameTest(maxTicks = TIMEOUT)
@@ -243,13 +266,19 @@ public final class HumanoidDutyGameTest {
 
     private static Villager villager(GameTestHelper context, HumanoidTier tier) {
         // 指定档位出生、不开 AI，加入世界以后才能走正式的准备流程。
+        Villager villager = unplaced(context, tier);
+        context.assertTrue(context.getLevel().addFreshEntity(villager), "村民未加入世界");
+        return villager;
+    }
+
+    private static Villager unplaced(GameTestHelper context, HumanoidTier tier) {
+        // 指定档位出生、不开 AI，还没加进世界：功法库这时按 UUID 找不到它。
         Villager villager = EntityTypes.VILLAGER.create(context.getLevel(), EntitySpawnReason.COMMAND);
         Vec3 position = Vec3.atBottomCenterOf(context.absolutePos(POS));
         villager.setUUID(UUID.randomUUID());
         villager.snapTo(position.x, position.y, position.z, 0, 0);
         villager.setNoAi(true /* aiDisabled */);
         HumanoidSpeciesBirths.birth(villager, tier);
-        context.assertTrue(context.getLevel().addFreshEntity(villager), "村民未加入世界");
         return villager;
     }
 }
