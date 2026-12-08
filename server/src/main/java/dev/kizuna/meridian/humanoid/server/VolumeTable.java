@@ -5,7 +5,6 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -28,11 +27,24 @@ public record VolumeTable(Map<String, Map<HumanoidTier, List<Grant>>> species) {
 
     public List<String> volumes(String entityId, HumanoidTier tier, UUID entity) {
         // 未列出的物种或档位不学卷，默认表不写凡人档，凡人因此一卷不学；
-        // 概率按实体 UUID 与卷 ID 确定性分桶，不动身体生成器的随机序列。
+        // 概率按实体 UUID 与卷 ID 确定性分桶（见 bucket），不动身体生成器的随机序列。
         return species.getOrDefault(entityId, Map.of()).getOrDefault(tier, List.of()).stream()
                 .filter(grant -> granted(grant, entity))
                 .map(Grant::volume)
                 .toList();
+    }
+
+    public List<String> volumes(String entityId, HumanoidTier tier, UUID entity,
+                                Function<String, List<String>> prerequisites) {
+        // 各卷独立分桶，前置卷没抽中而后面那卷抽中时，后面那卷这次不学，免得功法库拒绝整次授卷；
+        // requireOrdered 已保证前置卷都列在同一档、排在前面，按表序逐卷看即可。前置卷全是必学（1.0）时结果和上面一样。
+        var chosen = new ArrayList<String>();
+        for (String volume : volumes(entityId, tier, entity)) {
+            if (chosen.containsAll(prerequisites.apply(volume))) {
+                chosen.add(volume);
+            }
+        }
+        return List.copyOf(chosen);
     }
 
     public List<String> listed(String entityId, HumanoidTier tier) {
@@ -124,7 +136,31 @@ public record VolumeTable(Map<String, Map<HumanoidTier, List<Grant>>> species) {
 
     static boolean granted(Grant grant, UUID entity) {
         // 同一实体对同一卷总落在同一个桶，重复分配结果不变。
-        long bucket = Math.floorMod(Objects.hash(entity, grant.volume()), BUCKETS);
-        return bucket < grant.chance() * BUCKETS;
+        return bucket(entity, grant.volume()) < grant.chance() * BUCKETS;
+    }
+
+    static long bucket(UUID entity, String volume) {
+        // UUID 高低位和卷 id 逐段过 64 位混合（SplitMix64 收尾）再取模，各卷的桶互不相关；
+        // 旧写法 Objects.hash 是 31 进制线性组合，两卷的桶差对所有实体是常数，抽中与否高度相关。
+        long h = mix(entity.getMostSignificantBits());
+        h = mix(h ^ entity.getLeastSignificantBits());
+        h = mix(h ^ fnv(volume));
+        return Math.floorMod(h, BUCKETS);
+    }
+
+    private static long fnv(String text) {
+        // 卷 id 的 UTF-8 字节做 64 位 FNV-1a，跨版本稳定，不依赖 String.hashCode 的 32 位。
+        long h = 0xcbf29ce484222325L;
+        for (byte b : text.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            h = (h ^ (b & 0xff)) * 0x100000001b3L;
+        }
+        return h;
+    }
+
+    private static long mix(long z) {
+        z += 0x9e3779b97f4a7c15L;
+        z = (z ^ (z >>> 30)) * 0xbf58476d1ce4e5b9L;
+        z = (z ^ (z >>> 27)) * 0x94d049bb133111ebL;
+        return z ^ (z >>> 31);
     }
 }

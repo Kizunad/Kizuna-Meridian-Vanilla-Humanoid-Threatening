@@ -60,7 +60,10 @@ public final class BirthVolumeGameTest {
         try {
             var state = HumanoidTechniqueHost.prepare(mob).body();
             var grant = ((HumanoidEntityAccess) mob).meridian$birthVolumes();
-            var nativeVolumes = HumanoidBrain.config().volumes().volumes(species.entityId(), tier, id);
+            // 和 learnVolumes 一样按前置筛：前置卷这次没抽中的卷本就不学。
+            var registry = TechniqueFabric.service().registry();
+            var nativeVolumes = HumanoidBrain.config().volumes().volumes(species.entityId(), tier, id,
+                    volume -> registry.findVolume(volume).orElseThrow().getPrerequisiteVolumeIdsList());
             for (var volume : nativeVolumes) {
                 context.assertTrue(knows(mob, volume), "缺本系卷：" + volume);
             }

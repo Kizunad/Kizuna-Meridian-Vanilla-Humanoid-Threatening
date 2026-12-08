@@ -5,6 +5,8 @@ import dev.kizuna.meridian.humanoid.server.HumanoidTier;
 import dev.kizuna.meridian.humanoid.server.VolumePool;
 import dev.kizuna.meridian.inventory.MobInventories;
 import dev.kizuna.meridian.inventory.MobInventory;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HeldItemCategory;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HeldItemRules;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -210,6 +212,23 @@ public final class BirthEquipmentGameTest {
         } finally {
             HumanoidBrain.configure(original);
         }
+        context.succeed();
+    }
+
+    @GameTest
+    public void weaponWithoutGradedMaterialStillIssuesFromItsTag(GameTestHelper context) {
+        // 重锤用旋风棒修，铁、钻石、圆石三档都对不上；学了锤卷的生人仍要配到重锤（《崩岳锤》，12-03）。
+        var weapon = HeldItemCategory.newBuilder().setId("weapon").addItemTags("minecraft:enchantable/mace").build();
+        var rules = HeldItemRules.newBuilder().addRequiredItemTags("minecraft:enchantable/mace")
+                .addCategories(weapon).build();
+        var requirement = new BirthWeapon(rules, weapon);
+        var id = new UUID(0, 2);
+        for (var tier : HumanoidTier.values()) {
+            var issued = requirement.create(id, tier, "meridian_story:hammer_upper");
+            context.assertTrue(issued.is(Items.MACE) && !issued.isEnchanted(), tier + " 档没配到重锤 " + issued);
+        }
+        var axe = BirthWeapon.forVolume(AXE).orElseThrow();
+        context.assertTrue(!axe.create(id, HumanoidTier.TRUE_QI, AXE).is(Items.WOODEN_AXE), "分材质的斧不该退回整标签");
         context.succeed();
     }
 

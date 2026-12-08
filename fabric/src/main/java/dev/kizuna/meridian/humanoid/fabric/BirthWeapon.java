@@ -49,7 +49,7 @@ record BirthWeapon(HeldItemRules rules, HeldItemCategory category) {
 
     ItemStack create(UUID entity, HumanoidTier tier, String volume) {
         var repair = repairMaterial(entity, tier, volume);
-        return category.getItemTagsList().stream()
+        var candidates = category.getItemTagsList().stream()
                 .map(id -> TagKey.create(Registries.ITEM, Identifier.parse(id)))
                 .flatMap(tag -> StreamSupport.stream(BuiltInRegistries.ITEM.getTagOrEmpty(tag).spliterator(),
                         false /* parallel */))
@@ -58,7 +58,11 @@ record BirthWeapon(HeldItemRules rules, HeldItemCategory category) {
                 .map(ItemStack::new)
                 .filter(this::matches)
                 .filter(stack -> stack.getMaxStackSize() == 1 && !stack.isEnchanted())
-                .filter(stack -> repair.isEmpty() || stack.isValidRepairItem(repair))
+                .toList();
+        // 材质档只在兵器分材质时有意义（斧、剑、矛）。标签里没有一件能用抽中的材料修时（重锤用旋风棒修），
+        // 退回整个标签里抽，免得学了卷却永远配不上兵器。
+        var graded = candidates.stream().filter(stack -> repair.isEmpty() || stack.isValidRepairItem(repair)).toList();
+        return (graded.isEmpty() ? candidates : graded).stream()
                 .min(Comparator.comparingDouble(stack -> VolumePool.sample(entity, "weapon/" + volume + "/"
                         + BuiltInRegistries.ITEM.getKey(stack.getItem()))))
                 .orElse(ItemStack.EMPTY);

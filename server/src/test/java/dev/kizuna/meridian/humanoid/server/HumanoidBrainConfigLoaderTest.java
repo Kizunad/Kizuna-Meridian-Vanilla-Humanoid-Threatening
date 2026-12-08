@@ -393,6 +393,60 @@ public class HumanoidBrainConfigLoaderTest {
         assertTrue(absent, absent.contains(EVOKER + " true_qi 的学卷 " + INFUSE + " 要先学前置卷 " + NOURISH));
     }
 
+    @Test
+    public void volumeWhosePrerequisiteMissedTheRollIsNotGranted() {
+        // 前置卷和后面那卷各自分桶：前置卷没抽中的实体不学后面那卷，抽中的照常两卷都学，必学的前置卷不受影响。
+        String pair = grantLine(NOURISH) + grantLine(INFUSE);
+        Function<String, List<String>> prerequisites = volume -> volume.equals(INFUSE) ? List.of(NOURISH) : List.of();
+        VolumeTable halves = HumanoidBrainConfigLoader.parse(replace(pair,
+                "  { volume = \"" + NOURISH + "\", chance = 0.5 },\n"
+                        + "  { volume = \"" + INFUSE + "\", chance = 0.99 },\n")).volumes();
+        boolean sawOrphan = false;
+        boolean sawPair = false;
+        for (int index = 0; index < 400; index++) {
+            // UUID 取得分散一些，和存档里随机生成的 UUID 一样。
+            UUID entity = new UUID(0x9E3779B97F4A7C15L * (index + 1), 0xC2B2AE3D27D4EB4FL * (index + 1));
+            List<String> raw = halves.volumes(EVOKER, HumanoidTier.TRUE_QI, entity);
+            List<String> kept = halves.volumes(EVOKER, HumanoidTier.TRUE_QI, entity, prerequisites);
+            assertTrue(kept.toString(), !kept.contains(INFUSE) || kept.contains(NOURISH));
+            assertEquals(raw.contains(NOURISH), kept.contains(NOURISH));
+            sawOrphan |= raw.contains(INFUSE) && !raw.contains(NOURISH);
+            sawPair |= kept.contains(INFUSE);
+        }
+        assertTrue("400 个实体里没有一个只抽中后卷，用例没覆盖到", sawOrphan);
+        assertTrue("400 个实体里没有一个两卷都学到", sawPair);
+        UUID entity = new UUID(0x5eedL, 1);
+        VolumeTable defaults = HumanoidBrainConfigLoader.defaults().volumes();
+        assertEquals(defaults.volumes(EVOKER, HumanoidTier.TRUE_QI, entity),
+                defaults.volumes(EVOKER, HumanoidTier.TRUE_QI, entity, prerequisites));
+    }
+
+    @Test
+    public void volumeBucketsAreIndependentAcrossVolumes() {
+        // 两卷各自分桶：随机 UUID 和顺序 UUID 下，单卷抽中率接近各自几率，两卷同时抽中率接近两个几率的乘积。
+        VolumeTable table = HumanoidBrainConfigLoader.parse(replace(grantLine(NOURISH) + grantLine(INFUSE),
+                "  { volume = \"" + NOURISH + "\", chance = 0.3 },\n"
+                        + "  { volume = \"" + INFUSE + "\", chance = 0.6 },\n")).volumes();
+        java.util.Random random = new java.util.Random(0x5eedL);
+        int samples = 20_000;
+        for (boolean sequential : new boolean[] {false, true}) {
+            int first = 0;
+            int second = 0;
+            int both = 0;
+            for (int index = 0; index < samples; index++) {
+                UUID entity = sequential ? new UUID(0x5eedL, index) : new UUID(random.nextLong(), random.nextLong());
+                List<String> raw = table.volumes(EVOKER, HumanoidTier.TRUE_QI, entity);
+                first += raw.contains(NOURISH) ? 1 : 0;
+                second += raw.contains(INFUSE) ? 1 : 0;
+                both += raw.contains(NOURISH) && raw.contains(INFUSE) ? 1 : 0;
+            }
+            String where = sequential ? "顺序 UUID" : "随机 UUID";
+            assertEquals(where + " 前卷抽中率", 0.3, first / (double) samples, 0.015);
+            assertEquals(where + " 后卷抽中率", 0.6, second / (double) samples, 0.015);
+            assertEquals(where + " 两卷同时抽中率", 0.18, both / (double) samples, 0.015);
+        }
+    }
+
     private static String grantLine(String volume) {
         // 默认表里一卷一行的写法。
         return "  { volume = \"" + volume + "\", chance = 1.0 },\n";

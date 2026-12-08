@@ -324,7 +324,9 @@ public final class HumanoidTechniqueHost implements TechniqueHostEntrypoint {
         var service = TechniqueFabric.service();
         String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
         HumanoidTier tier = HumanoidTier.of(body.snapshot());
-        for (String volume : HumanoidBrain.config().volumes().volumes(entityId, tier, entity.getUUID())) {
+        var registry = service.registry();
+        for (String volume : HumanoidBrain.config().volumes().volumes(entityId, tier, entity.getUUID(),
+                id -> registry.findVolume(id).orElseThrow().getPrerequisiteVolumeIdsList())) {
             service.learn(entity.getUUID(), volume);
         }
         var grant = ((HumanoidEntityAccess) entity).meridian$birthVolumes();
