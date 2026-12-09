@@ -358,8 +358,6 @@ public final class HumanoidGuardStaminaGameTest {
         mob.setNoAi(true /* aiDisabled */);
         mob.setNoGravity(true /* noGravity */);
         HumanoidSpeciesBirths.birth(mob, HumanoidTier.MORTAL);
-        // 这里量的是部位承力剂量，出生随机穿的头盔胸甲会挡掉一截。
-        BirthOutfitGameTest.undress(mob);
         mob.setItemSlot(EquipmentSlot.MAINHAND, mainHand);
         context.assertTrue(context.getLevel().addFreshEntity(mob), "无法放置生人");
         var outcome = cast(mob);

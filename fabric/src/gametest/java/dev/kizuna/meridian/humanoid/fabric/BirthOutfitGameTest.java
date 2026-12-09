@@ -34,6 +34,7 @@ import net.minecraft.world.phys.Vec3;
 /** 无名生人按身份穿原版盔甲：比例照表、胸甲真减伤、掉落照表、读档不变、不复制。 */
 public final class BirthOutfitGameTest {
     private static final int SAMPLE = 160;
+    private static final int OPT_IN_SAMPLE = 16;
     private static final double SIGMAS = 4;
     private static final double SLACK = 0.01;
     private static final int HITS = 48;
@@ -91,6 +92,20 @@ public final class BirthOutfitGameTest {
             near(context, identity.outfit() + " 穿了东西", any, dressedChance(outfit));
             context.assertTrue(identity.outfit().equals("village_guard") || full == 0,
                     identity.outfit() + " 出现了全身披挂");
+        }
+        context.succeed();
+    }
+
+    @GameTest
+    public void gametestSpawnsStayBareUnlessOptedIn(GameTestHelper context) {
+        // GameTest 里生成的类人默认不随机穿：表里必穿胸甲的头目，没打开关的一件不穿，打了的件件穿上。
+        var captain = new Identity("bandit_captain", EntityTypes.PILLAGER, HumanoidTier.TRUE_QI, null, true);
+        for (int index = 0; index < OPT_IN_SAMPLE; index++) {
+            var bare = create(context, captain, new UUID(45, index));
+            bare.removeTag(BirthOutfit.GAMETEST_OPT_IN);
+            HumanoidSpeciesBirths.birth(bare, captain.tier());
+            context.assertTrue(worn(bare) == 0, "没打开关的测试生人随机穿了盔甲");
+            context.assertTrue(worn(born(context, captain, new UUID(46, index))) > 0, "打了开关的头目没穿胸甲");
         }
         context.succeed();
     }
@@ -258,6 +273,8 @@ public final class BirthOutfitGameTest {
         mob.setUUID(id);
         mob.setPos(Vec3.atBottomCenterOf(context.absolutePos(BlockPos.ZERO)));
         mob.setNoAi(true /* noAi */);
+        // 本类专测出生穿戴，打开 GameTest 里默认关着的随机穿戴。
+        mob.addTag(BirthOutfit.GAMETEST_OPT_IN);
         if (identity.tag() != null) {
             mob.addTag(identity.tag());
         }
@@ -305,16 +322,5 @@ public final class BirthOutfitGameTest {
 
     private static double average(List<Double> values) {
         return values.stream().mapToDouble(Double::doubleValue).average().orElseThrow();
-    }
-
-    /**
-     * 别的用例只测自己的机制时用：出生按身份随机穿的盔甲会挡掉部位伤害、负重刷新会改移速，
-     * 而随机按 UUID 每次不同，不脱掉这些用例会时红时绿。
-     */
-    static void undress(Mob mob) {
-        for (var slot : new EquipmentSlot[] {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
-                EquipmentSlot.FEET}) {
-            mob.setItemSlot(slot, ItemStack.EMPTY);
-        }
     }
 }

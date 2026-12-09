@@ -58,3 +58,9 @@
 ## 调试
 
 `/meridian humanoid outfit <实体> [身份]`：脱掉四件盔甲，再按出生时认的身份（或指定身份）重穿，身份可 Tab 补全。例如 `/meridian humanoid outfit @e[type=villager,distance=..16]`。抽签按 UUID 定，同一个人重穿还是那一身；改了数据包 `/reload` 后用它看新表的效果。
+
+## GameTest 里默认不穿
+
+GameTest 服务端（`-Dfabric-api.gametest`）和客户端测试（`-Dfabric.client.gametest`）里，生成的类人默认不随机穿。出生穿戴按 UUID 抽签，测试里的 UUID 每次不同；要是照常穿，凡是量甲、负重、移速、部位伤害、外观的用例都要看运气。下游仓的 GameTest 也自动适用，不用改。
+
+专测出生穿戴的用例，要在出生前给实体打 `BirthOutfit.GAMETEST_OPT_IN`（`meridian_humanoid.gametest_outfit`）标签，这样才照常穿，例如 `BirthOutfitGameTest`、`BirthOutfitClientTest`。正式游戏和开发服不受影响。

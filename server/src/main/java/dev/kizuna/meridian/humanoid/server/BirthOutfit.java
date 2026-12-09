@@ -21,6 +21,11 @@ import java.util.UUID;
 public record BirthOutfit(String id, int priority, Match match, double dropChance, Wear wear, List<Look> looks) {
     /** 实体带「前缀 + 身份 ID」的记分板标签时直接按这一身份穿，不看物种和档位；剧情、结构和命令靠这个指定。 */
     public static final String TAG_PREFIX = "meridian_humanoid.outfit.";
+    /**
+     * GameTest 服务端里生成的类人默认不随机穿（不然量甲、负重、速度、外观的用例都要看运气）；
+     * 专测出生穿戴的用例出生前给实体打这个标签才照常穿。故意不以 {@link #TAG_PREFIX} 开头，不会被当成身份。
+     */
+    public static final String GAMETEST_OPT_IN = "meridian_humanoid.gametest_outfit";
 
     public enum Slot { HEAD, CHEST, LEGS, FEET }
 

@@ -47,6 +47,8 @@ import org.slf4j.LoggerFactory;
  * 格式见 {@link #OUTFIT}。身体出生时穿一次，之后随原版装备存档；死后照表里的掉落几率走原版装备掉落。
  *
  * <p>有名字的和赴约来客（剧情、重要人物）不随机，等人物卡配固定的一套；带 {@link BirthOutfit#TAG_PREFIX} 标签的照标签穿。</p>
+ *
+ * <p>GameTest 里默认不穿，见 {@link BirthOutfit#GAMETEST_OPT_IN}。</p>
  */
 final class BirthOutfits {
     private static final Logger LOGGER = LoggerFactory.getLogger("meridian_humanoid/outfit");
@@ -56,6 +58,9 @@ final class BirthOutfits {
     private static final String OUTFIT_ARGUMENT = "outfit";
     private static final Map<Slot, EquipmentSlot> SLOTS = Map.of(Slot.HEAD, EquipmentSlot.HEAD,
             Slot.CHEST, EquipmentSlot.CHEST, Slot.LEGS, EquipmentSlot.LEGS, Slot.FEET, EquipmentSlot.FEET);
+    /** Fabric 的 GameTest 服务端（{@code -Dfabric-api.gametest}）和客户端测试（{@code -Dfabric.client.gametest}）。 */
+    private static final boolean GAMETEST = System.getProperty("fabric-api.gametest") != null
+            || System.getProperty("fabric.client.gametest") != null;
     private static final DynamicCommandExceptionType UNKNOWN_OUTFIT =
             new DynamicCommandExceptionType(id -> Component.literal("没有这个身份：" + id));
 
@@ -161,6 +166,10 @@ final class BirthOutfits {
     /** 身体刚出生时调用：无名生人按身份穿上，已有东西的槽不动。 */
     static void dressAtBirth(LivingEntity entity, HumanoidSpecies species, HumanoidTier tier) {
         if (!(entity instanceof Mob mob) || mob.isBaby()) {
+            return;
+        }
+        if (GAMETEST && !mob.entityTags().contains(BirthOutfit.GAMETEST_OPT_IN)) {
+            // 测试里生成的类人默认光着，见 BirthOutfit#GAMETEST_OPT_IN。
             return;
         }
         var subject = subject(mob, species, tier);

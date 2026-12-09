@@ -97,6 +97,8 @@ public final class BirthOutfitClientTest implements FabricClientGameTest {
             mob.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);
             mob.setNoAi(true /* noAi */);
             mob.setPersistenceRequired();
+            // 近景要拍出生穿戴，打开测试里默认关着的随机穿戴。
+            mob.addTag(BirthOutfit.GAMETEST_OPT_IN);
             if (sitter.tag() != null) {
                 mob.addTag(sitter.tag());
             }
