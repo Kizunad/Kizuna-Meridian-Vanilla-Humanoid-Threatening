@@ -232,6 +232,48 @@ public final class BirthEquipmentGameTest {
         context.succeed();
     }
 
+    @GameTest
+    public void addonOnlyWeaponInSharedTagIsNeverIssuedAtBirth(GameTestHelper context) {
+        // 鬼市独有货挂进原版标签后，类人出生曾抽到刽子手锤、断弦弓（12-09）。标签里有原版兵器时只发原版。
+        var mixed = rulesFor(BirthWeaponFixture.MIXED_TAG.toString());
+        var addonOnly = rulesFor("meridian_humanoid_test:addon_blades");
+        for (int index = 0; index < BODY_SAMPLES; index++) {
+            var id = new UUID(7, index);
+            for (var tier : HumanoidTier.values()) {
+                var issued = mixed.create(id, tier, "meridian_humanoid_test:mixed_upper");
+                context.assertTrue(issued.is(Items.IRON_SWORD), tier + " 档从混合标签抽到非原版兵器 " + issued);
+                var fallback = addonOnly.create(id, tier, "meridian_humanoid_test:addon_upper");
+                context.assertTrue(fallback.is(BirthWeaponFixture.addonBlade),
+                        tier + " 档标签只有附属兵器时没有退回整个标签 " + fallback);
+            }
+        }
+        context.succeed();
+    }
+
+    @GameTest
+    public void neverIssuedTagIsExcludedBeforeFallback(GameTestHelper context) {
+        // 锤卷、矛卷的类别标签里可能没有原版兵器，独有货挂进去后会走退回分支；点名不发的物品必须先剔掉。
+        var excludedOnly = rulesFor("meridian_humanoid_test:excluded_blades");
+        var withAddon = rulesFor("meridian_humanoid_test:excluded_and_addon_blades");
+        for (int index = 0; index < BODY_SAMPLES; index++) {
+            var id = new UUID(11, index);
+            for (var tier : HumanoidTier.values()) {
+                var none = excludedOnly.create(id, tier, "meridian_humanoid_test:excluded_upper");
+                context.assertTrue(none.isEmpty(), tier + " 档标签只有点名不发的物品时仍发了 " + none);
+                var addon = withAddon.create(id, tier, "meridian_humanoid_test:excluded_addon_upper");
+                context.assertTrue(addon.is(BirthWeaponFixture.addonBlade),
+                        tier + " 档退回整标签时没有先剔掉点名不发的物品 " + addon);
+            }
+        }
+        context.succeed();
+    }
+
+    private static BirthWeapon rulesFor(String tag) {
+        var weapon = HeldItemCategory.newBuilder().setId("weapon").addItemTags(tag).build();
+        var rules = HeldItemRules.newBuilder().addRequiredItemTags(tag).addCategories(weapon).build();
+        return new BirthWeapon(rules, weapon);
+    }
+
     static <T extends Mob> T pending(GameTestHelper context, EntityType<T> type, String volume) {
         T mob = type.create(context.getLevel(), EntitySpawnReason.EVENT);
         place(context, mob);

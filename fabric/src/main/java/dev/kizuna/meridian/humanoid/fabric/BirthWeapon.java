@@ -18,10 +18,15 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 record BirthWeapon(HeldItemRules rules, HeldItemCategory category) {
+    /** 公开约定：任何附属都可往这个标签里加物品，出生配装一律不发（独有货、剧情遗物）。 */
+    static final TagKey<Item> NEVER_ISSUED = TagKey.create(Registries.ITEM,
+            Identifier.fromNamespaceAndPath("meridian_humanoid", "never_issued_at_birth"));
+
     static Optional<BirthWeapon> forVolume(String volumeId) {
         var registry = TechniqueFabric.service().registry();
         var volume = registry.findVolume(volumeId).orElseThrow();
@@ -56,9 +61,17 @@ record BirthWeapon(HeldItemRules rules, HeldItemCategory category) {
                 .map(Holder::value)
                 .distinct()
                 .map(ItemStack::new)
+                .filter(stack -> !stack.is(NEVER_ISSUED))
                 .filter(this::matches)
                 .filter(stack -> stack.getMaxStackSize() == 1 && !stack.isEnchanted())
                 .toList();
+        // 出生只配寻常兵器：别的附属挂进原版标签的独有货（鬼市的断弦弓、无主山斧、刽子手锤）不该随手发给路人。
+        // 标签里一件原版的都没有时（只收附属兵器的类别）才从整个标签里抽；点名不发的物品上面已先剔掉，
+        // 剔完一件不剩就不发兵器，不退回去抽独有货。
+        var common = candidates.stream().filter(BirthWeapon::vanilla).toList();
+        if (!common.isEmpty()) {
+            candidates = common;
+        }
         // 材质档只在兵器分材质时有意义（斧、剑、矛）。标签里没有一件能用抽中的材料修时（重锤用旋风棒修），
         // 退回整个标签里抽，免得学了卷却永远配不上兵器。
         var graded = candidates.stream().filter(stack -> repair.isEmpty() || stack.isValidRepairItem(repair)).toList();
@@ -66,6 +79,10 @@ record BirthWeapon(HeldItemRules rules, HeldItemCategory category) {
                 .min(Comparator.comparingDouble(stack -> VolumePool.sample(entity, "weapon/" + volume + "/"
                         + BuiltInRegistries.ITEM.getKey(stack.getItem()))))
                 .orElse(ItemStack.EMPTY);
+    }
+
+    private static boolean vanilla(ItemStack stack) {
+        return "minecraft".equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).getNamespace());
     }
 
     private ItemStack repairMaterial(UUID entity, HumanoidTier tier, String volume) {

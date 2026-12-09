@@ -91,6 +91,10 @@ tasks.named('processGametestResources') {
         if ('SpeciesHookGameTest' in reproClasses[reproMode]) {
             document.entrypoints.main << 'dev.kizuna.meridian.humanoid.fabric.SpeciesHookFixture'
         }
+        // 出生配装测试要两件测试兵器（混入原版标签的附属货、点名不发的遗物），物品得在标签加载前登记。
+        if ('BirthEquipmentGameTest' in reproClasses[reproMode]) {
+            document.entrypoints.main << 'dev.kizuna.meridian.humanoid.fabric.BirthWeaponFixture'
+        }
         document.entrypoints['fabric-gametest'] = reproClasses[reproMode].collect {
             "dev.kizuna.meridian.humanoid.fabric.${it}".toString()
         }
