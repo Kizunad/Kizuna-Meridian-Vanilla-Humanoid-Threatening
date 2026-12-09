@@ -337,6 +337,24 @@ public class HumanoidBrainConfigLoaderTest {
     }
 
     @Test
+    public void anOldConfigMissingNewKeyLoadsAndIsCompletedOnDisk() throws IOException {
+        // 旧版导出的文件缺新版加的键：照常启动、按默认值运行，文件补齐写回，运营方改过的值不动。
+        Path file = folder.newFile("old-brain.toml").toPath();
+        String old = replace(STAND_DISTANCE_LINE, "").replace("decision_interval_ticks = " + DEFAULT_INTERVAL,
+                "decision_interval_ticks = " + CUSTOM_INTERVAL);
+        Files.writeString(file, old, StandardCharsets.UTF_8);
+        var loaded = HumanoidBrainConfigLoader.load(file);
+        assertEquals(DEFAULT_STAND_DISTANCE, loaded.response().tactics().corneredStandDistance(), TOLERANCE);
+        assertEquals(CUSTOM_INTERVAL, loaded.schedule().decisionIntervalTicks());
+        String written = Files.readString(file, StandardCharsets.UTF_8);
+        assertEquals(List.of(), HumanoidBrainConfigLoader.missingDefaultKeys(written));
+        assertTrue(written.contains("decision_interval_ticks = " + CUSTOM_INTERVAL));
+        var reread = HumanoidBrainConfigLoader.load(file);
+        assertEquals(DEFAULT_STAND_DISTANCE, reread.response().tactics().corneredStandDistance(), TOLERANCE);
+        assertEquals(written, Files.readString(file, StandardCharsets.UTF_8));
+    }
+
+    @Test
     public void wanderingTraderReceivesPeddlerVolumesByRealm() {
         // 流浪商人两档都固定学上卷，真炁再学中卷，下卷保留一成概率。
         HumanoidBrainConfig config = HumanoidBrainConfigLoader.defaults();

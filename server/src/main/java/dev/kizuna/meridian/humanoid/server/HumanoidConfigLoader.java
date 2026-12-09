@@ -26,8 +26,8 @@ public final class HumanoidConfigLoader {
     }
 
     public static HumanoidConfig load(Path path) {
-        // 首次加载导出默认文件；已有文件只读取，不覆盖运营方调整。
-        return parse(TomlFile.readOrExport(path, HumanoidConfigLoader.class, DEFAULT_RESOURCE));
+        // 首次加载导出默认文件；旧文件缺新版的键时按默认补上，解析通过后写回，运营方的值不动。
+        return TomlFile.load(path, HumanoidConfigLoader.class, DEFAULT_RESOURCE, HumanoidConfigLoader::parse);
     }
 
     public static HumanoidConfig parse(String text) {

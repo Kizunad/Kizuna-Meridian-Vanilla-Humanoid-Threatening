@@ -55,12 +55,15 @@ public final class HumanoidBrainConfigLoader {
     }
 
     public static HumanoidBrainConfig load(Path path) {
-        // 首次加载导出默认文件；已有文件只读取，不覆盖运营方调整。
+        // 首次加载导出默认文件；旧文件缺的设置键由 Framework 按默认补上并写回，运营方的值不动。
         boolean existing = path != null && Files.exists(path);
-        String text = TomlFile.readOrExport(path, HumanoidBrainConfigLoader.class, DEFAULT_RESOURCE);
-        HumanoidBrainConfig loaded = parse(text);
+        String[] loadedText = new String[1];
+        HumanoidBrainConfig loaded = TomlFile.load(path, HumanoidBrainConfigLoader.class, DEFAULT_RESOURCE, text -> {
+            loadedText[0] = text;
+            return parse(text);
+        });
         if (existing) {
-            logMissingDefaultKeys(path, missingDefaultKeys(text));
+            logMissingDefaultKeys(path, missingDefaultKeys(loadedText[0]));
             logMissingDefaultVolumes(path, loaded.volumes());
         }
         return loaded;
@@ -78,10 +81,10 @@ public final class HumanoidBrainConfigLoader {
     }
 
     private static void logMissingDefaultKeys(Path path, List<String> missing) {
-        // 旧导出文件不会自动补新键，启动时提示一次，缺的键按 JAR 默认值运行。
+        // 设置键升级时已补上；剩下的是按实体 ID 列的条目，启动时提示一次，缺的按 JAR 默认值运行。
         if (!missing.isEmpty()) {
             LOGGER.log(Level.WARNING, "类人大脑配置 " + path + " 缺少默认键 " + missing
-                    + "；这些键按默认值运行，请照默认文件补入，程序不会自动修改文件");
+                    + "；这些键按默认值运行。按 ID 列的条目升级时不自动补，需要的话照默认文件补入");
         }
     }
 

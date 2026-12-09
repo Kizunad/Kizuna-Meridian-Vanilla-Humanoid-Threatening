@@ -38,14 +38,17 @@ public record CrisisRules(boolean enabled, String genericParty, Frequency freque
     }
 
     public static CrisisRules load(Path path) {
-        // 已有文件缺的键启动时提示一次，程序不改运营方的文件。
+        // 旧文件缺的设置键由 Framework 按默认补上并写回；按 ID 列的条目不自动补，启动时提示一次。
         boolean existing = path != null && Files.exists(path);
-        String text = TomlFile.readOrExport(path, CrisisRules.class, DEFAULT_RESOURCE);
-        CrisisRules rules = parse(text);
-        List<String> missing = missingDefaultKeys(text);
+        String[] loadedText = new String[1];
+        CrisisRules rules = TomlFile.load(path, CrisisRules.class, DEFAULT_RESOURCE, text -> {
+            loadedText[0] = text;
+            return parse(text);
+        });
+        List<String> missing = missingDefaultKeys(loadedText[0]);
         if (existing && !missing.isEmpty()) {
             LOGGER.log(Level.WARNING, "招敌配置 " + path + " 缺少默认键 " + missing
-                    + "；这些键按默认值运行，请照默认文件补入，程序不会自动修改文件");
+                    + "；这些键按默认值运行。按 ID 列的条目升级时不自动补，需要的话照默认文件补入");
         }
         return rules;
     }
