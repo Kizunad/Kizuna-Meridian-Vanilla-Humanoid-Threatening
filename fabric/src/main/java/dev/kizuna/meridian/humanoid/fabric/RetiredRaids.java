@@ -38,6 +38,10 @@ final class RetiredRaids {
     }
 
     private static CrisisRecord settlePending(ServerPlayer player, CrisisRecord record, CrisisEndings endings) {
+        if (PARTIES.contains(record.getDeferred().getParty())) {
+            // 给路遇让路的那一场也是退役的表：撤销，不再挪回。
+            record = record.toBuilder().clearDeferred().build();
+        }
         if (!PARTIES.contains(record.getPending().getParty())) {
             return record;
         }

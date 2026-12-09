@@ -160,6 +160,9 @@ final class CrisisCommands {
         } else {
             text.append("\n没有排着的一场");
         }
+        if (record.hasDeferred()) {
+            text.append("\n给路遇让路、了结后接着来的一场：").append(pending(record.getDeferred()));
+        }
         for (Feud feud : record.getFeudsList()) {
             text.append("\n仇家 ").append(feud.getKey()).append("：已打赢 ").append(feud.getStage()).append(" 拨，")
                     .append(feudState(feud));

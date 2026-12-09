@@ -5,6 +5,7 @@ import dev.kizuna.meridian.humanoid.protocol.pb.CrisisMessages.Pending;
 import dev.kizuna.meridian.humanoid.server.CrisisArrival;
 import dev.kizuna.meridian.humanoid.server.CrisisFeuds;
 import dev.kizuna.meridian.humanoid.server.CrisisHeat;
+import dev.kizuna.meridian.humanoid.server.CrisisOutcome;
 import dev.kizuna.meridian.humanoid.server.CrisisRecords;
 import dev.kizuna.meridian.humanoid.server.CrisisRules;
 import dev.kizuna.meridian.humanoid.server.CrisisSchedule;
@@ -133,7 +134,8 @@ final class CrisisEngine {
     boolean requestRoad(ServerPlayer player, String party, long ticket) {
         // 只在完整来犯没有占用场次、当前签也没有受理过时尝试到场。
         var record = records.get(player.getUUID());
-        if (record == null || ticket <= record.getRoadRequest() || record.hasPending()
+        // 排着还没来人的那一场让路（挪进 deferred，路遇了结再挪回）；已经来人的不让。
+        if (record == null || ticket <= record.getRoadRequest() || !CrisisOutcome.roadMayBorrow(record)
                 || !CrisisFabric.parties().containsKey(party) || nextRaid(player, record).isPresent()
                 || !player.isAlive() || player.isCreative() || player.isSpectator()
                 || player.level().dimension() != Level.OVERWORLD) {
@@ -149,9 +151,8 @@ final class CrisisEngine {
                 .setScheduledAt(now)
                 .setStrikeAt(now)
                 .build();
-        var scheduled = record.toBuilder()
+        var scheduled = CrisisOutcome.yieldTo(record, pending)
                 .setRoadRequest(ticket)
-                .setPending(pending)
                 .build();
         var arrived = arrivals.arrive(player, scheduled, List.of(), seed(player, record));
         return arrived.isPresent() && update(player, ignored -> arrived.orElseThrow());
@@ -170,7 +171,7 @@ final class CrisisEngine {
     boolean challenge(ServerPlayer player, String party, Mob opponent) {
         // 已经赴约的单人头目占同一个场位；主动挑战不等待行路脚程。
         var record = records.get(player.getUUID());
-        if (record == null || record.hasPending() || nextRaid(player, record).isPresent()
+        if (record == null || !CrisisOutcome.roadMayBorrow(record) || nextRaid(player, record).isPresent()
                 || player.level().dimension() != Level.OVERWORLD || opponent.level() != player.level()
                 || !player.isAlive() || player.isSpectator() || !opponent.isAlive() || CrisisRaiders.sent(opponent)
                 || !CrisisFabric.parties().containsKey(party)) {
@@ -184,7 +185,7 @@ final class CrisisEngine {
                 .setScheduledAt(now)
                 .setStrikeAt(now)
                 .build();
-        var scheduled = record.toBuilder().setRoadRequest(ticket).setPending(pending).build();
+        var scheduled = CrisisOutcome.yieldTo(record, pending).setRoadRequest(ticket).build();
         var ids = List.of(opponent.getUUID());
         var species = BuiltInRegistries.ENTITY_TYPE.getKey(opponent.getType());
         var shown = new CrisisArrival.Leader(opponent.getUUID(), species.toString(), HumanoidTier.TRUE_QI,

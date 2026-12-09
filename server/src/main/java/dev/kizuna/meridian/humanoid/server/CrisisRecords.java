@@ -67,6 +67,13 @@ public final class CrisisRecords {
         if (record.hasPending()) {
             validate(record.getPending(), feuds);
         }
+        if (record.hasDeferred()) {
+            // 让路的那一场只在路遇借着场位时存在，而且自己还没来人。
+            if (!record.hasPending() || record.getPending().getRoadRequest() <= 0 || record.getDeferred().getArrived()) {
+                throw invalid("让路的一场只能挂在路遇之下，且还没来人");
+            }
+            validate(record.getDeferred(), feuds);
+        }
     }
 
     private static void validate(Pending pending, Set<String> feuds) {

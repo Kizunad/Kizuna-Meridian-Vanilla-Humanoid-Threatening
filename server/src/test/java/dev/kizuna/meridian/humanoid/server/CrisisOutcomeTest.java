@@ -72,6 +72,49 @@ public class CrisisOutcomeTest {
     }
 
     @Test
+    public void scheduledFeudYieldsToARoadEventAndComesBackUntouched() {
+        // 12-04 bug：重生仇家排上（还没来人）以后路遇和鬼市全停。排着的那一场先让路，路遇了结后原样回来：
+        // 来人时刻、征兆时刻和进度、字条都不动；三种结局都一样。
+        Pending feud = Pending.newBuilder().setParty("test:feud").setFeud(FEUD).setScheduledAt(NOW - DAY)
+                .setStrikeAt(NOW + DAY).addOmenAt(NOW - 100).addOmenAt(NOW + 100).setOmensGiven(1)
+                .setNoteGiven(true).build();
+        CrisisRecord scheduled = CrisisRecord.newBuilder().setSchemaVersion(CrisisRecords.SCHEMA_VERSION)
+                .setOnlineTicks(NOW).setHeat(HEAT).addFeuds(Feud.newBuilder().setKey(FEUD).setStarted(true))
+                .setPending(feud).build();
+        assertTrue(CrisisOutcome.roadMayBorrow(scheduled));
+        Pending road = Pending.newBuilder().setParty("test:road").setRoadRequest(1).setScheduledAt(NOW)
+                .setStrikeAt(NOW).setArrived(true).setLeader(LEADER).build();
+        CrisisRecord borrowed = CrisisOutcome.yieldTo(scheduled, road).setRoadRequest(1).build();
+        CrisisRecords.validate(borrowed);
+        assertEquals(road, borrowed.getPending());
+        assertEquals(feud, borrowed.getDeferred());
+        assertFalse("路遇在场时不能再借第二次", CrisisOutcome.roadMayBorrow(borrowed));
+        for (var outcome : List.of(CrisisOutcome.Settlement.win(), CrisisOutcome.Settlement.escape(),
+                CrisisOutcome.Settlement.loss(SCROLL))) {
+            CrisisRecord settled = CrisisOutcome.settle(borrowed, outcome, ENTRIES, RULES, 0);
+            assertEquals(feud, settled.getPending());
+            assertFalse(settled.hasDeferred());
+            assertEquals(1, settled.getRoadCount());
+            assertEquals(0, settled.getSettledCount());
+            assertEquals(scheduled.getHeat(), settled.getHeat(), 0);
+        }
+    }
+
+    @Test
+    public void arrivedRaidNeverYieldsToARoadEvent() {
+        // 已经来人的一场不让路：路遇、主动挑战都不受理。
+        CrisisRecord fighting = arrived(0, false);
+        assertFalse(CrisisOutcome.roadMayBorrow(fighting));
+        assertTrue(CrisisOutcome.roadMayBorrow(fighting.toBuilder().clearPending().build()));
+        try {
+            CrisisOutcome.yieldTo(fighting, Pending.newBuilder().setParty("test:road").setRoadRequest(1).build());
+            throw new AssertionError("已经来人的一场让了路");
+        } catch (IllegalArgumentException expected) {
+            // 正是要的。
+        }
+    }
+
+    @Test
     public void winningTheLastStageEndsTheFeud() {
         // 两拨的仇家打赢第 2 拨（下标 1）就了断；「了断」只认这一回从没打完变成打完，已经打完的再比不算。
         CrisisRecord won = CrisisOutcome.settle(arrived(1, false), CrisisOutcome.Settlement.win(), ENTRIES, RULES, 7);

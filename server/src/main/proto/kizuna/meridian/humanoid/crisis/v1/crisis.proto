@@ -41,6 +41,9 @@ message CrisisRecord {
   repeated SlainAdult slain_adults = 19;
   // 同一玩家的擂台轮次递增；重放已结算的轮次不会重复传名。
   int64 last_ring_victory = 20;
+  // 路遇或主动挑战借走场位时，排着还没来人的那一场先挪到这里；路遇了结时原样挪回 pending，
+  // 来人时刻、征兆进度、字条都不动（12-04：重生仇家排上以后路遇和鬼市全停）。没有就不设。
+  Pending deferred = 21;
 }
 
 message SlainAdult {

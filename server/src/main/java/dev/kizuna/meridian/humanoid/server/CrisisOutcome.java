@@ -62,12 +62,12 @@ public final class CrisisOutcome {
         // 赢了记仇的人了断，逃了、输了头目记仇；排着的那一场清掉。
         Pending pending = record.getPending();
         if (pending.getRoadRequest() > 0) {
-            // 轻遭遇的间隔单独计算，完整来犯的风声和记仇者保持原值。
-            return record.toBuilder()
+            // 轻遭遇的间隔单独计算，完整来犯的风声和记仇者保持原值；让路的那一场原样挪回来。
+            return resume(record.toBuilder()
                     .setRoadCount(Math.incrementExact(record.getRoadCount()))
                     .setRoadSettledAt(record.getOnlineTicks())
                     .clearPending()
-                    .build();
+                    .build());
         }
         boolean won = settlement.ending() == Ending.WIN;
         CrisisRecord settled = CrisisHeat.keep(record, won ? rules.heat().keptAfterWin()
@@ -83,6 +83,31 @@ public final class CrisisOutcome {
             builder.setGrudge(grudge(record, settlement.taken()));
         }
         return builder.build();
+    }
+
+    /** 路遇借场位时让开的那一场：没来人的才让，挪进 deferred；了结时 {@link #resume} 原样挪回。 */
+    public static CrisisRecord.Builder yieldTo(CrisisRecord record, Pending road) {
+        if (record.hasPending() && record.getPending().getArrived()) {
+            throw new IllegalArgumentException("已经来人的一场不让路");
+        }
+        CrisisRecord.Builder builder = record.toBuilder().setPending(road);
+        if (record.hasPending()) {
+            builder.setDeferred(record.getPending());
+        }
+        return builder;
+    }
+
+    /** 路遇了结（或撤销）以后：让路的那一场回到 pending。 */
+    public static CrisisRecord resume(CrisisRecord record) {
+        if (!record.hasDeferred() || record.hasPending()) {
+            return record;
+        }
+        return record.toBuilder().setPending(record.getDeferred()).clearDeferred().build();
+    }
+
+    /** 场位让得出来：没排着，或者排着的那一场还没来人、也没有别的路遇已经借着场位。 */
+    public static boolean roadMayBorrow(CrisisRecord record) {
+        return !record.hasPending() || !record.getPending().getArrived() && !record.hasDeferred();
     }
 
     static Grudge grudge(CrisisRecord record, ByteString taken) {
