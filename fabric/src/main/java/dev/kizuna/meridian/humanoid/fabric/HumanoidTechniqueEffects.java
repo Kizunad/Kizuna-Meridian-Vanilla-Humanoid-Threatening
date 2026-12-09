@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.fabric;
 import dev.kizuna.meridian.human.fabric.HumanLimbStrikes;
 import dev.kizuna.meridian.human.fabric.HumanProjectileEffects;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueDodges;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueMovementSpeed;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
@@ -99,7 +100,7 @@ final class HumanoidTechniqueEffects {
     private void execute(EffectIntent effect) {
         // 实体移动和表现不绕开原版物理，打击与劈门由共享工具执行。
         if (effect.hasStatusBenefit()) {
-            TechniqueStatusBenefits.apply(entity, effect.getStatusBenefit());
+            TechniqueStatusBenefits.apply(entity, effect.getStatusBenefit(), TechniqueAfflictions.bodyScale(effect));
         } else if (effect.hasTargetLock()) {
             projectiles.lockTarget(effect);
         } else if (effect.hasLaunchProjectile()) {

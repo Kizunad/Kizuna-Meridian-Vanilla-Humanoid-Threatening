@@ -11,6 +11,7 @@ import dev.kizuna.meridian.humanoid.server.HumanoidBrainConfig.ConcurrencyRules;
 import dev.kizuna.meridian.humanoid.server.HumanoidTactics;
 import dev.kizuna.meridian.humanoid.server.Repertoire;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLeapAccess;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLeaps;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.AiRole;
@@ -106,6 +107,12 @@ public final class HumanoidBrain {
             return;
         }
         HumanoidGoalAdapter.install(mob, mind, goals, targets);
+        if (TechniqueAfflictions.immobilized(mob)) {
+            // 被点穴、冰封：不决策、不出招、不追；蓄着的计划作废，解开以后按当时局面重新决策。
+            mind.clearCastPlan();
+            mob.getNavigation().stop();
+            return;
+        }
         try {
             if (mind.guard.tick(mob, config.threat().guard())) {
                 mind.clearCastPlan();
