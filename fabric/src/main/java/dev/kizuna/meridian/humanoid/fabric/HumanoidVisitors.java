@@ -2,9 +2,12 @@ package dev.kizuna.meridian.humanoid.fabric;
 
 import dev.kizuna.meridian.humanoid.server.HumanoidSpecies;
 import dev.kizuna.meridian.humanoid.server.HumanoidTier;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -25,15 +28,26 @@ public final class HumanoidVisitors {
 
     public record Guest<T extends Mob>(EntityType<T> type, HumanoidTier tier) { }
 
+    // 手上直接拿着来客：区块方块已加载、实体分区还不可访问时，按 uuid 查不到它，引用照样能用。只在服务端主线程读写。
+    private static final Map<UUID, Mob> GUESTS = new HashMap<>();
+
     private HumanoidVisitors() { }
 
     static void register() {
         // arrive 创建的来客和旧存档重新载入的来客，都以持久的访客标签认领。
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
-            if (entity instanceof Mob && entity.entityTags().contains(VISITOR)) {
+            if (entity instanceof Mob mob && entity.entityTags().contains(VISITOR)) {
                 entity.addTag("meridian.no_taunt");
+                GUESTS.put(mob.getUUID(), mob);
             }
         });
+        // 分区转为不可访问时也会走卸载回调，那时实体还在，不能放掉引用；只放掉真正移除了的。
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+            if (entity.isRemoved()) {
+                GUESTS.remove(entity.getUUID(), entity);
+            }
+        });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> GUESTS.clear());
         HumanoidApproaches.register();
     }
 
@@ -52,9 +66,9 @@ public final class HumanoidVisitors {
                                                      Guest<T> form) {
         var type = form.type();
         // 同一次赴约可以在重登后重新绑定已经在场的来客。
-        var present = level.getEntity(visit);
-        if (present != null && present.entityTags().contains(VISITOR) && type.tryCast(present) != null) {
-            return Optional.of(type.tryCast(present));
+        var present = present(level, visit);
+        if (present.isPresent() && type.tryCast(present.get()) != null) {
+            return Optional.of(type.tryCast(present.get()));
         }
         // 矮草、花这类可穿行的方块不挡落脚。
         if (!level.hasChunkAt(feet) || !level.getBlockState(feet.below()).isSolid()
@@ -78,7 +92,21 @@ public final class HumanoidVisitors {
         guest.setNoAi(true /* noAi */);
         guest.addTag(VISITOR);
         if (level.addFreshEntity(guest)) {
+            GUESTS.put(visit, guest);
             return Optional.of(guest);
+        }
+        return Optional.empty();
+    }
+
+    /** 这次赴约在这个世界里还在场的来客：先认手上的引用，引用已移除或不在这个世界再按 uuid 找。 */
+    private static Optional<Mob> present(ServerLevel level, UUID visit) {
+        Mob held = GUESTS.get(visit);
+        if (held != null && !held.isRemoved() && held.level() == level && held.entityTags().contains(VISITOR)) {
+            return Optional.of(held);
+        }
+        if (level.getEntity(visit) instanceof Mob found && found.entityTags().contains(VISITOR)) {
+            GUESTS.put(visit, found);
+            return Optional.of(found);
         }
         return Optional.empty();
     }
@@ -105,9 +133,12 @@ public final class HumanoidVisitors {
     }
 
     public static void depart(ServerLevel level, UUID visit) {
-        if (level.getEntity(visit) instanceof Mob guest && guest.entityTags().contains(VISITOR)) {
+        // 用手上的引用清：实体分区还不可访问时按 uuid 查不到，清不掉就成了孤儿。
+        // 不可访问分区里的实体移除时不再走卸载回调，这里自己放掉引用。
+        present(level, visit).ifPresent(guest -> {
             guest.discard();
-        }
+            GUESTS.remove(visit, guest);
+        });
     }
 
     public static Mob swordsman(ServerLevel level, BlockPos feet, Component name) {

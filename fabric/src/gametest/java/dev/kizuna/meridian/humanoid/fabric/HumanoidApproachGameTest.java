@@ -137,6 +137,28 @@ public final class HumanoidApproachGameTest {
         context.succeed();
     }
 
+    @GameTest(maxTicks = TIMEOUT)
+    public void unreachableVisitorIsReboundAndDepartedByVisit(GameTestHelper context) {
+        // 赴约的来客挪进没加载的区块：实体分区不可访问，按 uuid 查不到它。再赴约要交回同一位，散场时也照样清走。
+        context.setBlock(new BlockPos(1, 1, 1), Blocks.STONE);
+        BlockPos feet = context.absolutePos(new BlockPos(1, 2, 1));
+        UUID visit = UUID.randomUUID();
+        Optional<? extends Mob> arrived =
+                HumanoidVisitors.arrive(context.getLevel(), feet, visit, Component.literal("来客"));
+        check(context, arrived.isPresent(), "来客没到场");
+        Mob guest = arrived.get();
+        guest.setPos(guest.getX() + UNLOADED, guest.getY(), guest.getZ());
+        check(context, !guest.isRemoved() && context.getLevel().getEntity(visit) == null,
+                "前提不成立：挪进没加载的区块后按 uuid 还查得到来客");
+        Optional<? extends Mob> again =
+                HumanoidVisitors.arrive(context.getLevel(), feet, visit, Component.literal("来客"));
+        check(context, again.isPresent() && again.get() == guest, "同一次赴约没交回在场的那一位：" + again);
+        HumanoidVisitors.depart(context.getLevel(), visit);
+        check(context, guest.isRemoved() && guest.getRemovalReason() == Entity.RemovalReason.DISCARDED,
+                "查不到的来客散场后没清走：" + guest.getRemovalReason());
+        context.succeed();
+    }
+
     private static Mob summon(GameTestHelper context, ServerPlayer player, UUID visit,
                               net.minecraft.world.entity.EntityType<? extends Mob> type) {
         // 叫一位来客走来，查生成点：32–64 格、所有玩家看不见。
