@@ -26,6 +26,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ProjectileWeaponItem;
 
 /** 以原版当前目标择式，武器与学卷条件共用同一软剑标签。 */
@@ -53,6 +54,15 @@ public final class HumanoidSwordForms {
                 actor.setAttached(SPLASH_SPENT, Boolean.TRUE);
             }
         });
+    }
+
+    private static ItemStack softBlade(LivingEntity caster) {
+        // 溅金出在拿软刃的那只手上：主手拿着就是主手，否则是副手，和功法库先主后副的选手一致。
+        ItemStack main = caster.getMainHandItem();
+        if (main.is(SOFT)) {
+            return main;
+        }
+        return caster.getOffhandItem();
     }
 
     static boolean species(LivingEntity entity) {
@@ -141,7 +151,7 @@ public final class HumanoidSwordForms {
                     .map(effect -> effect.getWeaponStrike())
                     .filter(strike -> strike.hasSplash())
                     .anyMatch(strike -> TechniqueWorldTargets.inStrikeSector(caster, target,
-                            TechniqueWeaponLengths.extend(strike, caster.getMainHandItem())));
+                            TechniqueWeaponLengths.extend(strike, softBlade(caster))));
         }
         String form = reference.getId().substring(PREFIX.length());
         if (form.equals("molten_flow")) {

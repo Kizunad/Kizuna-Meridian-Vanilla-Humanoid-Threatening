@@ -223,13 +223,24 @@ public final class HumanoidHealthHost implements BodyHealthHost {
         return command.hasDamageBody() || command.hasConfirmBodyDeath();
     }
 
+    static boolean bodyUsable(LivingEntity entity) {
+        // 读档完成且没失败才能取身体；坏档的原始标签要原样留着，不能被新出生的身体盖掉。
+        var access = (HumanoidEntityAccess) entity;
+        return !access.meridian$humanoidLoading() && !access.meridian$humanoidLoadFailed();
+    }
+
     static HumanoidBodyState bodyState(LivingEntity entity, HumanoidSpecies species,
                                                BodyMessages.TimeCursor now) {
         // 已绑定身体直接复用；缓存 NBT 优先恢复，只有没有快照时才查询区域并生成身体。
         HumanoidEntityAccess access = (HumanoidEntityAccess) entity;
+        if (!bodyUsable(entity)) {
+            throw new IllegalStateException("类人实体身体还在读档或读档失败，不能另生新身体 subject="
+                    + entity.getStringUUID());
+        }
         HumanoidBodyState existing = access.meridian$humanoidBody();
         if (existing != null) {
-            existing.selectDimension(entity.level().dimension().identifier().toString(), now);
+            HumanoidFabric.enqueueRelease(entity,
+                    existing.selectDimension(entity.level().dimension().identifier().toString(), now));
             return existing;
         }
         byte[] saved = access.meridian$humanoidSavedBody();
@@ -239,9 +250,13 @@ public final class HumanoidHealthHost implements BodyHealthHost {
             var savedBody = new HumanoidBodyState.SavedBody(access.meridian$humanoidSavedOwner(), saved,
                     access.meridian$humanoidSavedReceipts(), access.meridian$humanoidSavedRegionSource());
             created = HumanoidBodyState.restore(entityId, savedBody, now, species);
+            var savedDebt = access.meridian$humanoidSavedRegionDebt();
+            if (savedDebt != null) {
+                created.regionDebt(HumanoidRegionDebt.load(savedDebt));
+            }
             String dimensionId = entity.level().dimension().identifier().toString();
             if (access.meridian$dimensionTransferred()) {
-                created.selectDimension(dimensionId, now);
+                HumanoidFabric.enqueueRelease(entity, created.selectDimension(dimensionId, now));
             } else {
                 created.beginUnloadResume();
                 long loadedAtMillis = access.meridian$loadedAtMillis();
@@ -270,6 +285,7 @@ public final class HumanoidHealthHost implements BodyHealthHost {
             BirthOutfits.dressAtBirth(entity, species, tier);
         }
         access.meridian$humanoidBody(created);
+        HumanoidRegionDebts.track(entity, created);
         return created;
     }
 

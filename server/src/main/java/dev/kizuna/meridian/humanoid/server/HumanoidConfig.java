@@ -16,6 +16,7 @@ public record HumanoidConfig(
         double trueQiReferenceConcentration,
         double trueQiConcentrationCap,
         double trueQiNoRegionFactor,
+        double regionDebtMinConcentration,
         FillRange wanderingFill,
         FillRange trueQiFill,
         Map<String, SpeciesProfile> speciesProfiles) {
@@ -28,7 +29,7 @@ public record HumanoidConfig(
                 || !fraction(naturalFillVolumeRatio) || !fraction(mainAttributeShareMinimum)
                 || !fraction(mainAttributeShareMaximum) || mainAttributeShareMinimum > mainAttributeShareMaximum
                 || !finitePositive(trueQiReferenceConcentration) || !fraction(trueQiConcentrationCap)
-                || !fraction(trueQiNoRegionFactor)) {
+                || !fraction(trueQiNoRegionFactor) || !fraction(regionDebtMinConcentration)) {
             throw HumanoidErrors.invalid(HumanoidErrors.CONFIG + ": 全局范围无效");
         }
         if (wanderingFill == null || trueQiFill == null) {

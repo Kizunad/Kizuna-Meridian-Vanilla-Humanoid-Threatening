@@ -187,6 +187,11 @@ final class AuditReproSupport {
         throw new IllegalStateException("Human 真实接收账本未初始化");
     }
 
+    static void forgiveRegionDebt(net.minecraft.world.entity.LivingEntity entity) {
+        // 这些夹具测退场释放怎么交接，不测出生欠账（待核 9）：先清掉欠账，退场才按整具身体释放。
+        ((HumanoidEntityAccess) entity).meridian$humanoidBody().regionDebt(HumanoidRegionDebt.none());
+    }
+
     static List<EnvironmentHostMessages.RegionRelease> pending(HumanoidWorldState state) throws IOException {
         // 读取生产 save 的结果，避免测试自己维护一份队列。
         CompoundTag saved = state.save(new CompoundTag());

@@ -58,7 +58,22 @@ final class HumanoidPlayerPath {
      */
     static int move(ServerPlayer player, Vec3 destination, BodySnapshot body, ControlIntent.Builder intent) {
         // 腿不能做功时停步；首版只走地面和一级普通跳，不把功法跃步当成免费移动。
-        if (HumanoidFighters.legForceNewtons(body) <= 0) {
+        // 落水时不在地面、不求地面路线：按住跳上浮免得淹死，腿能做功就朝当前路点或目标划，上岸后再在地面重算。
+        boolean legs = HumanoidFighters.legForceNewtons(body) > 0;
+        if (!player.level().getFluidState(player.blockPosition()).isEmpty()) {
+            intent.setJump(true);
+            if (legs) {
+                Route cached = routes.get(player);
+                Vec3 toward = destination;
+                if (cached != null && cached.current() != null) {
+                    toward = waypoint(cached.current());
+                }
+                face(player, toward, intent);
+            }
+            // 水里每刻重新决策，Human 不把这次划水原样重放到岸上。
+            return WAIT_TICKS;
+        }
+        if (!legs) {
             return Integer.MAX_VALUE;
         }
         long tick = player.level().getServer().overworld().getGameTime();
@@ -120,18 +135,27 @@ final class HumanoidPlayerPath {
 
     private static int steer(ServerPlayer player, MoveEdge edge, ControlIntent.Builder intent) {
         // 走向相对当前攻击视角换算，绕障碍时不会把正在施放的式转向路径拐点。
-        Vec3 offset = waypoint(edge).subtract(player.position());
-        double distance = offset.horizontalDistance();
+        double distance = face(player, waypoint(edge), intent);
         if (distance <= WAYPOINT_RADIUS) {
             return Integer.MAX_VALUE;
+        }
+        intent.setJump(player.onGround() && edge.kind().equals(MoveKind.JUMP_UP));
+        return Math.max(1, (int) ((distance - WAYPOINT_RADIUS) / MAX_STRIDE));
+    }
+
+    private static double face(ServerPlayer player, Vec3 target, ControlIntent.Builder intent) {
+        // 把朝目标的水平方向换算成相对当前视角的前后、左右输入；已经到了就不给输入。返回平面距离。
+        Vec3 offset = target.subtract(player.position());
+        double distance = offset.horizontalDistance();
+        if (distance <= WAYPOINT_RADIUS) {
+            return distance;
         }
         double yaw = Math.toRadians(intent.getYaw());
         double sine = Math.sin(yaw);
         double cosine = Math.cos(yaw);
         intent.setForward((float) ((offset.z * cosine - offset.x * sine) / distance));
         intent.setSideways((float) ((offset.x * cosine + offset.z * sine) / distance));
-        intent.setJump(player.onGround() && edge.kind().equals(MoveKind.JUMP_UP));
-        return Math.max(1, (int) ((distance - WAYPOINT_RADIUS) / MAX_STRIDE));
+        return distance;
     }
 
     static void clear(ServerPlayer player) {

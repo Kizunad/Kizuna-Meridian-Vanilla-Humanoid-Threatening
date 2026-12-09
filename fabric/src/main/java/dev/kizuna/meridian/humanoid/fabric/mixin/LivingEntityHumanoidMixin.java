@@ -45,6 +45,7 @@ public abstract class LivingEntityHumanoidMixin implements HumanoidEntityAccess 
     @Unique private byte[] meridian$savedBody;
     @Unique private byte[][] meridian$savedReceipts = new byte[0][];
     @Unique private String meridian$savedRegionSource = "";
+    @Unique private CompoundTag meridian$savedRegionDebt;
     @Unique private UUID meridian$savedOwner;
     @Unique private boolean meridian$loading;
     @Unique private CompoundTag meridian$preservedBodyNbt;
@@ -129,6 +130,7 @@ public abstract class LivingEntityHumanoidMixin implements HumanoidEntityAccess 
         } else {
             meridian$savedRegionSource = state.regionSource();
         }
+        meridian$savedRegionDebt = null;
         meridian$savedOwner = ((Entity) (Object) this).getUUID();
     }
 
@@ -150,6 +152,12 @@ public abstract class LivingEntityHumanoidMixin implements HumanoidEntityAccess 
             copy[index] = receiptCopy;
         }
         return copy;
+    }
+
+    @Override
+    public CompoundTag meridian$humanoidSavedRegionDebt() {
+        // 欠账跟身体一起读进来，恢复身体时交给宿主；返回副本，宿主改不到暂存的标签。
+        return meridian$savedRegionDebt == null ? null : meridian$savedRegionDebt.copy();
     }
 
     @Override
@@ -244,22 +252,28 @@ public abstract class LivingEntityHumanoidMixin implements HumanoidEntityAccess 
         byte[][] receipts;
         UUID ownerId;
         String regionSource;
+        CompoundTag regionDebt;
         if (meridian$body == null) {
             body = meridian$savedBody;
             receipts = meridian$savedReceipts;
             ownerId = meridian$humanoidSavedOwner();
             regionSource = meridian$savedRegionSource;
+            regionDebt = meridian$savedRegionDebt;
         } else {
             HumanoidTechniqueHost.settleGuardIfNeeded((LivingEntity) (Object) this, meridian$body);
             body = meridian$body.encodeBody();
             receipts = meridian$body.encodeReceipts();
             ownerId = ((Entity) (Object) this).getUUID();
             regionSource = meridian$body.regionSource();
+            regionDebt = meridian$body.regionDebtTag();
         }
         CompoundTag stored = new CompoundTag();
         stored.putByteArray("body", body);
         stored.store("owner_uuid", UUIDUtil.CODEC, ownerId);
         stored.putString("region_source", regionSource);
+        if (regionDebt != null) {
+            stored.put("region_debt", regionDebt.copy());
+        }
         if (meridian$birthVolumes != null) {
             stored.put("volume_grant", meridian$birthVolumes.save());
         }
@@ -327,6 +341,13 @@ public abstract class LivingEntityHumanoidMixin implements HumanoidEntityAccess 
         }
         byte[][] savedReceipts = meridian$readReceipts(stored);
         UUID savedOwner = meridian$readOwner(stored);
+        CompoundTag savedDebt = null;
+        if (stored.contains("region_debt")) {
+            // 先按欠账规则校验一遍，坏字段和坏身体一样让读档失败，不当作「不欠」。
+            savedDebt = stored.getCompound("region_debt").orElseThrow(
+                    () -> new IllegalArgumentException("类人实体欠账字段类型无效"));
+            HumanoidBodyState.validateRegionDebt(savedDebt);
+        }
         BirthVolumes savedGrant = null;
         if (stored.contains("volume_grant")) {
             savedGrant = BirthVolumes.load(stored.getCompound("volume_grant").orElseThrow());
@@ -344,6 +365,7 @@ public abstract class LivingEntityHumanoidMixin implements HumanoidEntityAccess 
         } else {
             meridian$savedRegionSource = "";
         }
+        meridian$savedRegionDebt = savedDebt;
     }
 
     @Unique

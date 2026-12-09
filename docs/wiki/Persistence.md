@@ -268,3 +268,15 @@ git diff --check
 ## 人体伤害策略
 
 类人新生及从实体 NBT 恢复时，均按 `HumanoidSpecies.entityId()` 装配 Human 的模板伤害策略。`config/meridian-human-damage.toml` 为玩家和七种类人分别配置开关，默认全部开启；部位溢出系数属于 `human:adult` 模板，不写入另一份身体账本。重启后已有身体使用当前配置。蔓延与原命中一起原子提交，头部归零或总部位 HP 低于 20% 后沿用现有死亡与释放流程。
+
+## 出生欠区域（待核 9，12-06）
+
+以前生人出生不从区域扣元、死时整具身体交回区域，刷怪笼、刷怪蛋、命令每生一只再杀掉，就往区域净注一具身体的元。现在出生时身体里的元记成**欠所在区域的账**，守恒口径是「区域 + 身体 − 欠账」不变：
+
+- **出生**：身体照旧马上生成、马上能用；欠账等于出生时身体的总元。没有区域的维度（末地）出生的不欠。存量生人（这次改动前生的）不补扣。
+- **还账**：每 5 秒（`HumanoidRegionDebts.PERIOD_TICKS`）给每个还欠着的已加载生人，从它**当时所在**的区域取走一笔（Human 的 RegionTake，`RegionDraw keep = true`），想取的是全部欠账，Human 按一秒的共享余量速率和库存截断。同 ID 重发直到 `persisted = true` 才按实际取到的减欠账。
+- **不和玩家抢**：区域浓度低于 `meridian-humanoid.toml` 的 `region_debt_min_concentration`（默认 0.5，0 到 1；旧配置文件没有这个键时按 0.5）就这一轮不取，欠账留着。速率上 Human 给的余量本来就扣掉了吐纳的身体已占的部分。**代价**：刷怪笼、村庄繁殖密集的地方，区域会被持续抽到这条线附近，那里出生的生人档位整体偏低，玩家在那里吐纳也变慢；欠账可能长期还不清。
+- **遗忘**：减过欠账的取走 ID 等世界完整存盘两次（实体 NBT 已带着减过的欠账落盘）再发 `forget_draw`，照骷髅的做法；一具身体待遗忘的超过 180 条就先不起新的取走，存盘关着（`noSave`）时不会无限攒。实体退场后它没遗忘的 ID 留在内存里照样到期遗忘；停服时还没到期的只留在 Human 那边（去重记录多几条，账不会错）。
+- **退场**：死亡、丢弃时，在途那笔再问一次（不再等 persisted），然后交回「余额 − 没还的欠账」，按各属性比例扣；余额不够就什么都不交，剩下的欠账作废，只记 debug 日志（刷怪笼旁会很多）。卸载、跨维不交回，欠账跟着实体 NBT（`meridian_humanoid.region_debt`）走。
+- **欠账不是取来的元**：Human 规定持有方 `persisted` 前不把取走的元记进身体；这里身体的元是出生就有的，取走只用来减欠账，也照这条规矩 `persisted` 之后才减。崩服时欠账和身体同存同丢，账对得上；唯一的缺口是「新的一笔取走已被 Human 写盘、实体 NBT 还没存到这笔 ID」时崩服，区域多扣这一笔（不超过一秒的余量速率）。
+- **测试**：`HumanoidRegionDebtGameTest`（出生欠账等于身体总元、逐笔还清时每一步「区域 + 身体 − 欠账」不变且 persisted 前不减、两次存盘后才遗忘；区域低于还账线暂停、回到线上接着还；还一半死只交回余额减欠账、一点没还就死不交回），单测 `HumanoidRegionDebtTest`（减账、存档往返、坏字段拒绝、退场按比例扣）、`HumanoidBodyGeneratorTest.regionDebtLineDefaultsWhenMissingAndRejectsOutOfRange`。还账走按实体换上的假区域，别的测试的生人碰不到它。释放交接和出资的夹具（`ReleaseCrashBeforeGameTest`、`InheritanceGameTest.elder`）测的不是欠账，先用 `AuditReproSupport.forgiveRegionDebt` 清掉。

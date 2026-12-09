@@ -11,9 +11,11 @@ import dev.kizuna.meridian.humanoid.server.HumanoidTier;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.monster.illager.Pillager;
+import net.minecraft.world.entity.monster.Ravager;
 import net.minecraft.world.entity.raid.Raid;
 import net.minecraft.world.phys.Vec3;
 
@@ -95,6 +97,32 @@ public final class HumanoidWitchRaidGameTest {
                     "自然大脑药种错误");
             witch.discard();
         });
+    }
+
+    @GameTest(maxTicks = WitchTestSupport.TIMEOUT, structure = WitchTestSupport.STRUCTURE)
+    public void raidRavagerIsNotTreatedAsHealableAlly(GameTestHelper context) {
+        // 劫掠兽也是同一场袭击的 Raider，但不是生人、没有身体；挑治疗同伴时跳过它，不能每次决策都抛错。
+        Witch witch = WitchTestSupport.witch(context, HumanoidTier.TRUE_QI);
+        Ravager ravager = EntityTypes.RAVAGER.create(context.getLevel(), EntitySpawnReason.COMMAND);
+        Vec3 beside = witch.position().add(0, 0, WitchTestSupport.FAR);
+        ravager.snapTo(beside.x, beside.y, beside.z, 0, 0);
+        ravager.setNoAi(true /* aiDisabled */);
+        ravager.setNoGravity(true /* noGravity */);
+        context.assertTrue(context.getLevel().addFreshEntity(ravager), "劫掠兽未加入世界");
+        Raid raid = new Raid(witch.blockPosition(), Difficulty.NORMAL);
+        witch.setCurrentRaid(raid);
+        ravager.setCurrentRaid(raid);
+        RuntimeException failure = null;
+        try {
+            HumanoidWitchAi.decide(witch);
+        } catch (RuntimeException thrown) {
+            failure = thrown;
+        }
+        // 先移走再断言，失败时也不留到后面的测试里。
+        witch.discard();
+        ravager.discard();
+        context.assertTrue(failure == null, "袭击里有劫掠兽时女巫决策抛错：" + failure);
+        context.succeed();
     }
 
     private static Pillager ally(GameTestHelper context, Witch witch) {

@@ -5,7 +5,6 @@ import dev.kizuna.meridian.humanoid.server.HumanoidAssessment;
 import dev.kizuna.meridian.humanoid.server.HumanoidTier;
 import dev.kizuna.meridian.humanoid.server.MeleeGuardRules;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueMovementSpeed;
-import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefinition;
 import dev.kizuna.meridian.technique.server.TechniqueMovement;
 import java.util.OptionalDouble;
@@ -53,7 +52,7 @@ final class HumanoidMeleeGuard {
         return stance;
     }
 
-    static boolean reaches(Mob mob, LivingEntity target, TechniqueDefinition definition) {
+    static boolean reaches(Mob mob, LivingEntity target, TechniqueDefinition definition, double weaponLength) {
         if (!enabled(mob)) {
             return true;
         }
@@ -80,10 +79,10 @@ final class HumanoidMeleeGuard {
         var halfExtents = new MeleeGuardRules.Vector((selfBox.getXsize() + targetBox.getXsize()) * HALF,
                 (selfBox.getYsize() + targetBox.getYsize()) * HALF,
                 (selfBox.getZsize() + targetBox.getZsize()) * HALF);
-        // 持兵器的那一下够得着出手距离加手上兵器的长度，和功法库的判定一致。
+        // 持兵器的那一下够得着出手距离加出招那只手上兵器的长度，和功法库的判定一致。
         double reach = first.distance();
         if (first.weapon().isPresent()) {
-            reach += TechniqueWeaponLengths.of(mob.getMainHandItem());
+            reach += weaponLength;
         }
         var strike = new MeleeGuardRules.Strike(firstHitMillis, reach, geometry, halfExtents);
         return MeleeGuardRules.reaches(motion, strike);

@@ -55,6 +55,8 @@ public final class HumanoidBodyState {
     private final BodyCommandHandler<String> commands;
     private final String bodyId;
     private final String regionSource;
+    /** 出生时欠所在区域的元（待核 9）；恢复的身体由宿主按实体 NBT 填回。 */
+    private HumanoidRegionDebt regionDebt = HumanoidRegionDebt.none();
     private LumenExport lastExport;
     private CompletableFuture<LumenExport> lastExportWrite;
 
@@ -150,7 +152,12 @@ public final class HumanoidBodyState {
                     inventory, now);
             body = generate(generator, subject.grade(), tier, request, random);
         }
-        return new HumanoidBodyState(body, List.of(), region.sourceId(), now.getElapsedMillis(), species);
+        var state = new HumanoidBodyState(body, List.of(), region.sourceId(), now.getElapsedMillis(), species);
+        if (inventory.regionPresent()) {
+            // 身体里的元都是从这片区域来的，记成欠账，之后逐笔从区域取走还上；没有区域的维度（末地）不欠。
+            state.regionDebt = HumanoidRegionDebt.owing(state.releaseInventory().totalQi());
+        }
+        return state;
     }
 
     private static HumanoidTier birthTier(BirthSubject subject, RegionInventory region,
@@ -306,8 +313,8 @@ public final class HumanoidBodyState {
         }
     }
 
-    void selectDimension(String selectedDimensionId, BodyMessages.TimeCursor now) {
-        // 维度交接先结清源维度，目标维度从同一世界时钟继续计算。
+    BodyMessages.QiInventory selectDimension(String selectedDimensionId, BodyMessages.TimeCursor now) {
+        // 维度交接先结清源维度，目标维度从同一世界时钟继续计算；结清放出的真元交给调用方入释放账本。
         if (selectedDimensionId == null || selectedDimensionId.isBlank()) {
             throw new IllegalArgumentException("类人实体维度不能为空");
         }
@@ -315,28 +322,32 @@ public final class HumanoidBodyState {
             dimensionId = selectedDimensionId;
             agingRate = HumanAgingRules.configured().agingRate(selectedDimensionId);
             lifespanBody = null;
-            return;
+            return BodyMessages.QiInventory.getDefaultInstance();
         }
         if (dimensionId.equals(selectedDimensionId)) {
-            return;
+            return BodyMessages.QiInventory.getDefaultInstance();
         }
-        settle(now);
+        var released = settle(now);
         dimensionId = selectedDimensionId;
         agingRate = HumanAgingRules.configured().agingRate(selectedDimensionId);
         lifespanBody = null;
+        return released;
     }
 
-    void prepareDimensionTransfer(String sourceDimensionId, BodyMessages.TimeCursor now) {
-        // 保存源实体前确保最后一段仍按源维度倍率结清。
-        selectDimension(sourceDimensionId, now);
-        settle(now);
+    BodyMessages.QiInventory prepareDimensionTransfer(String sourceDimensionId, BodyMessages.TimeCursor now) {
+        // 保存源实体前确保最后一段仍按源维度倍率结清；两次结清放出的真元合在一起交给调用方。
+        var switched = selectDimension(sourceDimensionId, now);
+        var settled = settle(now);
+        return BodyProtobuf.toInventory(QiInventory.combine(List.of(
+                BodyProtobuf.fromInventory(switched), BodyProtobuf.fromInventory(settled))));
     }
 
-    void pauseAging(BodyMessages.TimeCursor now) {
-        // 先结清仍在加载期间的区间，再冻结卸载期间的自然年龄。
-        settle(now);
+    BodyMessages.QiInventory pauseAging(BodyMessages.TimeCursor now) {
+        // 先结清仍在加载期间的区间，再冻结卸载期间的自然年龄；结清放出的真元交给调用方。
+        var released = settle(now);
         agingRate = 0;
         lifespanBody = null;
+        return released;
     }
 
     void beginUnloadResume() {
@@ -727,6 +738,25 @@ public final class HumanoidBodyState {
     private Optional<MeridianMessages.CommandReceipt> receipt(String requestId) {
         // 时间推进和健康效果都以身体自己的身份提交；按「调用方 + 请求 ID」直接取，不遍历这具身体的全部回执。
         return store.transact(new BodyId(bodyId), transaction -> transaction.receipt(bodyId, requestId));
+    }
+
+    HumanoidRegionDebt regionDebt() {
+        return regionDebt;
+    }
+
+    /** 实体写 NBT 用：还欠着或有待遗忘 ID 时给欠账标签，否则 null（不写这个字段）。 */
+    public net.minecraft.nbt.CompoundTag regionDebtTag() {
+        return regionDebt.done() ? null : regionDebt.save();
+    }
+
+    /** 实体读 NBT 用：欠账标签按规则校验，坏的抛错，交给读档失败隔离。 */
+    public static void validateRegionDebt(net.minecraft.nbt.CompoundTag tag) {
+        HumanoidRegionDebt.load(tag);
+    }
+
+    void regionDebt(HumanoidRegionDebt debt) {
+        // 读档恢复时由宿主填回实体 NBT 里的欠账。
+        regionDebt = debt == null ? HumanoidRegionDebt.none() : debt;
     }
 
     public String regionSource() {

@@ -23,6 +23,9 @@ final class HumanoidMotion {
     private static final int PATH_REFRESH_TICKS = 10;
     /** 导航空闲（贴身、已到、无路）时两次寻路之间至少隔这么多 tick；原版近战目标是 4 到 10 tick。 */
     private static final int IDLE_REPATH_TICKS = 5;
+    /** 没找到能到的路以后，下一次重寻隔多久：第一次 20 tick，之后翻倍，最长 80 tick。 */
+    private static final int FIRST_BACKOFF_TICKS = 20;
+    private static final int MAX_BACKOFF_DOUBLINGS = 2;
     private static final int RETREAT_HORIZONTAL_RANGE = 16;
     private static final int RETREAT_VERTICAL_RANGE = 7;
     private static final int[] RETREAT_STEPS = {RETREAT_HORIZONTAL_RANGE, 8, 4, 2};
@@ -107,7 +110,7 @@ final class HumanoidMotion {
             case FOLLOW -> {
                 if (refresh && opponent.isPresent()) {
                     mob.getNavigation().moveTo(opponent.get(), speeds.of(directive.pace()));
-                    mind.pathed(mob.tickCount);
+                    pathed(mob, mind);
                 }
             }
             case HOLD_RANGE -> {
@@ -141,7 +144,7 @@ final class HumanoidMotion {
         boolean away = mob.position().distanceToSqr(destination) > ARRIVED_DISTANCE * ARRIVED_DISTANCE;
         if ((refresh || stale) && away) {
             navigation.moveTo(destination.x, destination.y, destination.z, speeds.of(directive.pace()));
-            mind.pathed(mob.tickCount);
+            pathed(mob, mind);
         }
     }
 
@@ -153,9 +156,15 @@ final class HumanoidMotion {
         // 对手穿身后要追当前格；普通跟随允许差一格到达，旧终点会把起手留在原地。
         if (!destination.equals(navigation.getTargetPos()) || pathDue(mob, mind)) {
             navigation.moveTo(navigation.createPath(destination, 0), speed);
-            mind.pathed(mob.tickCount);
+            pathed(mob, mind);
         }
         navigation.setSpeedModifier(speed);
+    }
+
+    private static void pathed(Mob mob, HumanoidMind mind) {
+        // 刚发起的寻路：有路且能到终点才算找到。
+        Path path = mob.getNavigation().getPath();
+        mind.pathed(mob.tickCount, path != null && path.canReach());
     }
 
     private static boolean probedOver(PathNavigation navigation) {
@@ -168,6 +177,12 @@ final class HumanoidMotion {
     private static boolean pathDue(Mob mob, HumanoidMind mind) {
         // 固定节拍照旧重算；导航空闲时也重算，但离上次寻路太近就等一等。
         // 贴身或无路时导航一直空闲，不加这个间隔就会每 tick 寻一次路。
+        // 上次没找到能到的路时，节拍和空闲都不算，按 20、40、80 tick 退避；找到一次就回到原来的节奏。
+        int failures = mind.pathFailures();
+        if (failures > 0) {
+            int backoff = FIRST_BACKOFF_TICKS << Math.min(failures - 1, MAX_BACKOFF_DOUBLINGS);
+            return !mind.pathedWithin(mob.tickCount, backoff);
+        }
         if (mob.tickCount % PATH_REFRESH_TICKS == 0) {
             return true;
         }
@@ -182,7 +197,7 @@ final class HumanoidMotion {
             if (pathDue(mob, mind)) {
                 Vec3 destination = opponent.position().add(away(mob, opponent).scale(range.minimum()));
                 mob.getNavigation().moveTo(destination.x, destination.y, destination.z, speeds.flee());
-                mind.pathed(mob.tickCount);
+                pathed(mob, mind);
             }
             return;
         }
@@ -192,7 +207,7 @@ final class HumanoidMotion {
         }
         if (pathDue(mob, mind)) {
             mob.getNavigation().moveTo(opponent, speeds.approach());
-            mind.pathed(mob.tickCount);
+            pathed(mob, mind);
         }
     }
 

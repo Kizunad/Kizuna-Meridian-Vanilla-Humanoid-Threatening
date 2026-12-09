@@ -193,6 +193,7 @@ final class HumanoidWitchAi {
         double radius = config.range().allyRadius();
         return witch.level().getEntitiesOfClass(Raider.class, witch.getBoundingBox().inflate(radius),
                         ally -> ally != witch && ally.isAlive() && HumanoidWitchFacts.ally(witch, ally)
+                                && HumanoidSpeciesHooks.isLivingHumanoid(ally) && HumanoidHealthHost.bodyUsable(ally)
                                 && witch.distanceTo(ally) <= radius && witch.hasLineOfSight(ally))
                 .stream().filter(ally -> !enemyNear(witch, ally)).map(ally -> {
                     var body = HumanoidTechniqueHost.prepare(ally).body().snapshot();

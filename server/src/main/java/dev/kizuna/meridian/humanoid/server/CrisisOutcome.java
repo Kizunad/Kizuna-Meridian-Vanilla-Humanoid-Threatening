@@ -111,11 +111,13 @@ public final class CrisisOutcome {
     }
 
     static Grudge grudge(CrisisRecord record, ByteString taken) {
-        // 带队的就是记仇的人：交手次数 +1，身上的东西留着；不然这一场的头目从头记起。
+        // 带队的就是记仇的人：交手次数 +1，身上的东西留着；不然这一场的头目从头记起，
+        // 旧记仇的人夺走、还没还的东西转到新头目身上（不丢）。
         // 物种、档位、会的卷和这一身都照来人时记下的，夺走的那件接在身上原有的后面。
         Pending pending = record.getPending();
         Grudge.Builder grudge = pending.getGrudgeLeads() ? record.getGrudge().toBuilder()
-                : Grudge.newBuilder().setParty(pending.getParty()).setFeud(pending.getFeud());
+                : Grudge.newBuilder().setParty(pending.getParty()).setFeud(pending.getFeud())
+                        .addAllCarried(record.getGrudge().getCarriedList());
         grudge.setEncounters(grudge.getEncounters() + 1).setSpecies(pending.getLeaderSpecies())
                 .setTier(pending.getLeaderTier()).clearVolumes().addAllVolumes(pending.getLeaderVolumesList())
                 .setEntity(pending.getLeader());

@@ -14,20 +14,24 @@ import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.pb.BodyMessages;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueMovementSpeed;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ActiveCast;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastPhase;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastRequest;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Hand;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Impulse;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ImpulseDirection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.PresentationAction;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.PresentationIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Quantity;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StrikeShape;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueFailure;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueHostRequest;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueProgress;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueReference;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Unit;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.WeaponStrike;
 import dev.kizuna.meridian.technique.server.TechniqueCastEndReason;
 import dev.kizuna.meridian.technique.server.TechniqueCastEnded;
 import dev.kizuna.meridian.technique.server.TechniqueCastTimelines;
@@ -46,6 +50,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -82,6 +87,12 @@ public final class HumanoidTechniqueGameTest {
     /** 默认兵器长度表里斧的长度：持兵器的式起手距离和判定一样加上它。 */
     private static final double AXE_LENGTH = 0.7;
     private static final double REACH_EPSILON = 1e-9;
+    /** 来袭打击的出手距离；铁剑长 1、三叉戟长 1.6（默认兵器长度表）。 */
+    private static final double INCOMING_STRIKE_DISTANCE = 2.0;
+    /** 出手距离之外、加上剑长之内。 */
+    private static final double SWORD_IN_REACH = 2.5;
+    /** 出手距离加剑长之外、加三叉戟长之内。 */
+    private static final double TRIDENT_ONLY_REACH = 3.3;
     private static final String DOOR_ALLOW_BATCH = "meridian_humanoid_test:door_allow";
     private static final String DOOR_DENY_BATCH = "meridian_humanoid_test:door_deny";
     private static final int ORIGIN = 2;
@@ -226,6 +237,56 @@ public final class HumanoidTechniqueGameTest {
         }
         HumanoidTechniqueHost.removed(mob);
         context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT, environment = TECHNIQUE_BATCH)
+    public void startDistanceUsesTheWeaponTheStrikeWillHold(GameTestHelper context) {
+        // 起手距离加的是出招那只手上的兵器：斧在副手时功法库选副手，斧还在背囊时出招前换到主手；两种都要加一个斧长。
+        Vindicator mob = prepared(context);
+        mob.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        mob.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.IRON_AXE));
+        double offHandStart = startDistance(mob, "knock");
+        context.assertTrue(Math.abs(offHandStart - (DEFAULT_STRIKE_START + AXE_LENGTH)) < REACH_EPSILON,
+                "斧在副手时叩门的起手距离没有加斧长：" + offHandStart);
+        mob.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+        int inserted = MobInventories.inventory(mob).insert(new ItemStack(Items.IRON_AXE));
+        context.assertTrue(inserted == 1, "卫道士背囊没有放入铁斧：" + inserted);
+        double packedStart = startDistance(mob, "knock");
+        context.assertTrue(Math.abs(packedStart - (DEFAULT_STRIKE_START + AXE_LENGTH)) < REACH_EPSILON,
+                "斧在背囊时叩门的起手距离没有加斧长：" + packedStart);
+        HumanoidTechniqueHost.removed(mob);
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT, environment = TECHNIQUE_BATCH)
+    public void incomingStrikeReachUsesTheCastersSelectedHand(GameTestHelper context) {
+        // 对面起手选了副手，来袭打击的判定距离加的是副手兵器的长度，不看主手。
+        Vec3 at = Vec3.atBottomCenterOf(context.absolutePos(new BlockPos(ORIGIN, ORIGIN, ORIGIN)));
+        Zombie caster = standing(context, at);
+        Zombie self = standing(context, at.add(0, 0, SWORD_IN_REACH));
+        var strike = WeaponStrike.newBuilder()
+                .setShape(StrikeShape.SINGLE_TARGET)
+                .setDistance(Quantity.newBuilder().setValue(INCOMING_STRIKE_DISTANCE).setUnit(Unit.METER))
+                .build();
+        var offHandCast = ActiveCast.newBuilder().setSelectedHand(Hand.OFF_HAND).build();
+        caster.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.IRON_SWORD));
+        context.assertTrue(HumanoidStrikeEstimates.covers(self, caster, offHandCast, strike),
+                "主手空、副手持剑起手，剑尖够得着的地方没算进来袭范围");
+        caster.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.TRIDENT));
+        self.snapTo(at.x, at.y, at.z + TRIDENT_ONLY_REACH, 0, 0);
+        context.assertTrue(!HumanoidStrikeEstimates.covers(self, caster, offHandCast, strike),
+                "副手持剑起手，却按主手三叉戟的长度算了来袭范围");
+        context.succeed();
+    }
+
+    private static Zombie standing(GameTestHelper context, Vec3 at) {
+        // 不动的实体，朝 +z；只拿来摆位置和手上物品。
+        Zombie zombie = EntityTypes.ZOMBIE.create(context.getLevel(), EntitySpawnReason.COMMAND);
+        zombie.setNoAi(true /* aiDisabled */);
+        zombie.snapTo(at.x, at.y, at.z, 0, 0);
+        zombie.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        context.getLevel().addFreshEntity(zombie);
+        return zombie;
     }
 
     private static double startDistance(Vindicator mob, String name) {

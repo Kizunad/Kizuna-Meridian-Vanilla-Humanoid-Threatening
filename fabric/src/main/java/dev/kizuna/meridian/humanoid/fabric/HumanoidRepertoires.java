@@ -42,9 +42,11 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
 
 /** 本次决策的候选式与时机：绑定、费用、做功、冷却与持物都通过的打击式和辅助式，以及轻身、下一击与走出范围的毫秒。 */
 final class HumanoidRepertoires {
@@ -87,6 +89,16 @@ final class HumanoidRepertoires {
         AiRole role() {
             // 未设角色的是打击式。
             return definition.getAiHints().getSupport().getRole();
+        }
+
+        double weaponLength(Mob mob) {
+            // 出招那只手上的兵器：要从背囊换上的就是换上去的那件，否则是选定手现拿的；没有选定手按主手。
+            EquipmentSlot slot = hand.filter(selected -> selected == Hand.OFF_HAND)
+                    .map(selected -> EquipmentSlot.OFFHAND).orElse(EquipmentSlot.MAINHAND);
+            ItemStack weapon = exchange.filter(value -> value.hand() == slot)
+                    .map(HumanoidWayfarerWeapons.Exchange::replacement)
+                    .orElseGet(() -> mob.getItemBySlot(slot));
+            return TechniqueWeaponLengths.of(weapon);
         }
     }
 
@@ -131,7 +143,7 @@ final class HumanoidRepertoires {
                 .filter(entry -> peddlerStrikeAllowed(source, opponent, entry))
                 .filter(entry -> HumanoidWayfarerAi.allowed(mob, body, entry.definition(), source.target()))
                 .filter(entry -> opponent.map(foe -> HumanoidMeleeGuard.reaches(mob, foe.entity(),
-                        entry.definition())).orElse(true))
+                        entry.definition(), entry.weaponLength(mob))).orElse(true))
                 .toList();
         boolean followUpAvailable = source.progress().hasActiveCast() && !readyStrikes.isEmpty();
         var repertoire = new Repertoire(strikes(source, readyStrikes, opponent), supports(body, castable),
@@ -432,7 +444,7 @@ final class HumanoidRepertoires {
             long stagger = interruptible.flatMap(target -> first.weapon()
                     .map(weapon -> staggerMillis(source, entry, weapon, target))).orElse(0L);
             result.add(new Repertoire.Strike(entry.definition().getId(), first.millis(),
-                    startDistance(first, TechniqueWeaponLengths.of(source.mob().getMainHandItem())), stagger));
+                    startDistance(first, entry.weaponLength(source.mob())), stagger));
         }
         return result;
     }

@@ -10,6 +10,9 @@ main_attribute_share_max = 1.0
 true_qi_reference_concentration = 1.0
 true_qi_concentration_cap = 1.0
 true_qi_no_region_factor = 0.25
+# 生人出生时身体里的元记成欠所在区域的账，之后从区域逐笔取走还上。区域浓度低于这条线就暂停还账、欠账留着，
+# 不和在那里吐纳的玩家抢（0 到 1；刷怪笼附近的区域会被抽到这条线附近）。
+region_debt_min_concentration = 0.5
 
 [fill.wandering_qi]
 lumen_min = 0.10

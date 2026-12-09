@@ -47,6 +47,8 @@ final class CrisisEngine {
     private final Map<UUID, List<CrisisFeuds.Entry>> feuds = new HashMap<>();
     private final Map<UUID, Set<String>> knownVolumes = new HashMap<>();
     private final Set<UUID> dirty = new HashSet<>();
+    /** 下线那一刻没写进身体的记录，按玩家留到下次进服；服务器关掉就没了，和原来一样。 */
+    private final Map<UUID, CrisisRecord> unsaved = new HashMap<>();
     private final CrisisArrivals arrivals;
     private final CrisisEndings endings;
     private final CrisisOmens omens;
@@ -364,10 +366,12 @@ final class CrisisEngine {
             return;
         }
         try {
-            CrisisRecord record = CrisisRecords.read(body.get());
+            // 上次下线没写回的记录比身体里的新，先用它，接上后马上写回。
+            CrisisRecord unwritten = unsaved.remove(id);
+            CrisisRecord record = unwritten != null ? unwritten : CrisisRecords.read(body.get());
             var migrated = RetiredRaids.restore(player, record, endings, rules.genericParty());
             records.put(id, migrated);
-            if (migrated != record) {
+            if (migrated != record || unwritten != null) {
                 flush(player);
             }
             knownVolumes.put(id, Set.copyOf(CrisisVolumes.known(id)));
@@ -393,22 +397,24 @@ final class CrisisEngine {
         return true;
     }
 
-    void flush(ServerPlayer player) {
-        // 现读一次身体拿修订号再写；这一刻读不到或宿主拒绝就等下次，内存里的记录不丢。
+    boolean flush(ServerPlayer player) {
+        // 现读一次身体拿修订号再写；这一刻读不到或宿主拒绝就等下次，内存里的记录不丢。返回这次写进去没有。
         CrisisRecord record = records.get(player.getUUID());
         Optional<BodySnapshot> body = bodies.read(player);
         if (record == null) {
-            return;
+            return true;
         }
         if (body.isEmpty()) {
             dirty.add(player.getUUID());
-            return;
+            return false;
         }
         try {
             bodies.write(player, body.get(), record);
+            return true;
         } catch (IllegalStateException rejected) {
             dirty.add(player.getUUID());
             LOGGER.warn("玩家 {} 的招敌记录这次没写进身体，下次再写", player.getScoreboardName(), rejected);
+            return false;
         }
     }
 
@@ -437,7 +443,10 @@ final class CrisisEngine {
         records.computeIfPresent(id, (ignored, record) -> endings.leave(player, record));
         CrisisRaiders.release(id).forEach(raider -> CrisisRetreats.find(player.level().getServer(), raider)
                 .ifPresent(Mob::discard));
-        flush(player);
+        if (!flush(player) && records.containsKey(id)) {
+            // 这一刻身体读不到或宿主拒绝：记录留在内存，下次进服再写，不能跟着下线一起丢。
+            unsaved.put(id, records.get(id));
+        }
         records.remove(id);
         broken.remove(id);
         feuds.remove(id);

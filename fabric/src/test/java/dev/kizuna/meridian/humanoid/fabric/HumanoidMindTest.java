@@ -60,11 +60,23 @@ public final class HumanoidMindTest {
         // 导航空闲时两次寻路之间要隔够 tick；没寻过路或实体 tick 被重置都不算在间隔内。
         HumanoidMind mind = new HumanoidMind();
         assertFalse(mind.pathedWithin(PATHED_TICK, REPATH_TICKS));
-        mind.pathed(PATHED_TICK);
+        mind.pathed(PATHED_TICK, true /* reached */);
         assertTrue(mind.pathedWithin(PATHED_TICK, REPATH_TICKS));
         assertTrue(mind.pathedWithin(PATHED_TICK + REPATH_TICKS - 1, REPATH_TICKS));
         assertFalse(mind.pathedWithin(PATHED_TICK + REPATH_TICKS, REPATH_TICKS));
         assertFalse(mind.pathedWithin(PATHED_TICK - 1, REPATH_TICKS));
+    }
+
+    @Test
+    public void unreachedPathsCountUntilOneReaches() {
+        // 连续没找到能到的路逐次累计，退避按这个次数拉长；找到一次就清零。
+        HumanoidMind mind = new HumanoidMind();
+        assertEquals(0, mind.pathFailures());
+        mind.pathed(PATHED_TICK, false /* reached */);
+        mind.pathed(PATHED_TICK + 1, false /* reached */);
+        assertEquals(2, mind.pathFailures());
+        mind.pathed(PATHED_TICK + 2, true /* reached */);
+        assertEquals(0, mind.pathFailures());
     }
 
     @Test

@@ -11,6 +11,8 @@ import java.util.Set;
 /** 类人实体出生参数的 TOML 读取器；解析结果交给不可变配置构造器统一校验。 */
 public final class HumanoidConfigLoader {
     public static final String DEFAULT_RESOURCE = "/meridian-humanoid.toml";
+    /** 和随包 meridian-humanoid.toml 里的值一致；旧配置文件缺这个键时用它。 */
+    public static final double DEFAULT_REGION_DEBT_MIN_CONCENTRATION = 0.5;
     private static final TomlFile TOML =
             new TomlFile(HumanoidErrors.CONFIG + " " + DEFAULT_RESOURCE);
 
@@ -34,7 +36,7 @@ public final class HumanoidConfigLoader {
         TOML.checkKeys(parsed, Set.of("config_version", "lifespan_years", "age_min_years", "age_max_years",
                 "opened_lumen_gain", "natural_fill_volume_ratio", "main_attribute_share_min",
                 "main_attribute_share_max", "true_qi_reference_concentration", "true_qi_concentration_cap",
-                "true_qi_no_region_factor", "fill", "species"), "");
+                "true_qi_no_region_factor", "region_debt_min_concentration", "fill", "species"), "");
 
         TomlTable fill = TOML.table(parsed, "fill", "fill");
         TOML.checkKeys(fill, Set.of("wandering_qi", "true_qi"), "fill.");
@@ -54,8 +56,16 @@ public final class HumanoidConfigLoader {
                 TOML.finiteNumber(parsed, "main_attribute_share_max", "main_attribute_share_max"),
                 TOML.finiteNumber(parsed, "true_qi_reference_concentration", "true_qi_reference_concentration"),
                 TOML.finiteNumber(parsed, "true_qi_concentration_cap", "true_qi_concentration_cap"),
-                TOML.finiteNumber(parsed, "true_qi_no_region_factor", "true_qi_no_region_factor"), wandering, trueQi,
-                profiles);
+                TOML.finiteNumber(parsed, "true_qi_no_region_factor", "true_qi_no_region_factor"),
+                regionDebtMinConcentration(parsed), wandering, trueQi, profiles);
+    }
+
+    private static double regionDebtMinConcentration(TomlTable parsed) {
+        // 新加的键：运营方早先导出的文件里没有，缺省按随包的 0.5；写了就按写的校验。
+        if (!parsed.contains("region_debt_min_concentration")) {
+            return DEFAULT_REGION_DEBT_MIN_CONCENTRATION;
+        }
+        return TOML.finiteNumber(parsed, "region_debt_min_concentration", "region_debt_min_concentration");
     }
 
     private static Map<String, HumanoidConfig.SpeciesProfile> speciesProfiles(TomlTable species) {

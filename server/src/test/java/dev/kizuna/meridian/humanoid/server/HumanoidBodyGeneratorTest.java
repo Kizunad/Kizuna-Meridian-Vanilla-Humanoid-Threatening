@@ -239,6 +239,24 @@ public class HumanoidBodyGeneratorTest {
         }
     }
 
+    @Test
+    public void regionDebtLineDefaultsWhenMissingAndRejectsOutOfRange() {
+        // 旧配置文件没有还账线时用随包默认值；写了就必须在 0 到 1 之间。
+        String defaults = TomlFile.resource(HumanoidBodyGeneratorTest.class, HumanoidConfigLoader.DEFAULT_RESOURCE);
+        String line = "region_debt_min_concentration = 0.5";
+        assertTrue(defaults.contains(line));
+        assertEquals(HumanoidConfigLoader.DEFAULT_REGION_DEBT_MIN_CONCENTRATION,
+                HumanoidConfigLoader.parse(defaults).regionDebtMinConcentration(), 0);
+        assertEquals(HumanoidConfigLoader.DEFAULT_REGION_DEBT_MIN_CONCENTRATION,
+                HumanoidConfigLoader.parse(defaults.replace(line, "")).regionDebtMinConcentration(), 0);
+        assertEquals(0.2, HumanoidConfigLoader.parse(defaults.replace(line, "region_debt_min_concentration = 0.2"))
+                .regionDebtMinConcentration(), 0);
+        for (String invalid : List.of("-0.1", "1.1", "nan")) {
+            String text = defaults.replace(line, "region_debt_min_concentration = " + invalid);
+            assertThrows(IllegalArgumentException.class, () -> HumanoidConfigLoader.parse(text));
+        }
+    }
+
     private static double expectedArmGrowth(HumanoidSpecies species, HumanoidVariant variant) {
         if (species != HumanoidSpecies.PILLAGER) {
             return 0;

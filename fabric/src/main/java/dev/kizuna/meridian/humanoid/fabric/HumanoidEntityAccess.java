@@ -29,6 +29,9 @@ public interface HumanoidEntityAccess {
 
     String meridian$humanoidSavedRegionSource();
 
+    /** 读档得到、还没恢复成身体的欠账标签；没有时为 null（存量生人不欠）。 */
+    net.minecraft.nbt.CompoundTag meridian$humanoidSavedRegionDebt();
+
     UUID meridian$humanoidSavedOwner();
 
     boolean meridian$humanoidLoading();

@@ -115,6 +115,10 @@ public final class HumanoidFabric implements ModInitializer {
 
     private static void saveWorld(MinecraftServer server, boolean flush, boolean force) {
         // 跟随原版世界保存（含停服）；/save-off 后只在强制保存时写入，与原版主世界存档数据一致。
+        if (server == activeServer && (force || !server.overworld().noSave())) {
+            // 实体 NBT 随这次存盘落了盘，生人还账减过的欠账才算存住，够两次就能让 Human 遗忘那笔取走。
+            HumanoidRegionDebts.saved();
+        }
         if (server == activeServer && worldState != null && (force || !server.overworld().noSave())) {
             Path file = stateFile(server);
             if (flush) {
@@ -138,6 +142,7 @@ public final class HumanoidFabric implements ModInitializer {
         worldState = null;
         volumesChecked = false;
         HumanoidTechniqueHost.clear();
+        HumanoidRegionDebts.clear();
         activeServer = null;
     }
 
@@ -152,6 +157,7 @@ public final class HumanoidFabric implements ModInitializer {
         if (worldState == null) {
             return;
         }
+        HumanoidRegionDebts.tick();
         // 释放调用必须在主线程进行；失败项在下一个服务器 tick 或重启后重试。
         worldState.retry();
     }
@@ -205,6 +211,11 @@ public final class HumanoidFabric implements ModInitializer {
     static AddonRegistry content() {
         // 身体命令和生成器共用同一批已验证内容。
         return content;
+    }
+
+    static HumanoidEnvironmentClient environment() {
+        // 生人还账要用取走和遗忘；和区域查询共用一个入口。
+        return environment;
     }
 
     static HumanoidEnvironmentClient.RegionSnapshot region(LivingEntity entity) {
@@ -299,7 +310,7 @@ public final class HumanoidFabric implements ModInitializer {
             }
             if (body != null) {
                 String sourceDimensionId = source.level().dimension().identifier().toString();
-                body.prepareDimensionTransfer(sourceDimensionId, now);
+                enqueueRelease(living, body.prepareDimensionTransfer(sourceDimensionId, now));
             }
         } catch (RuntimeException failure) {
             report(living, failure);
@@ -346,7 +357,7 @@ public final class HumanoidFabric implements ModInitializer {
                 body = HumanoidHealthHost.bodyState(living, species, now);
             }
             String dimensionId = living.level().dimension().identifier().toString();
-            body.selectDimension(dimensionId, now);
+            enqueueRelease(living, body.selectDimension(dimensionId, now));
             enqueueRelease(living, body.settle(now));
         } catch (RuntimeException failure) {
             report(living, failure);
@@ -389,6 +400,9 @@ public final class HumanoidFabric implements ModInitializer {
             return;
         }
         HumanoidBodyState body = access.meridian$humanoidBody();
+        if (body == null && !access.meridian$humanoidReleaseQueued()) {
+            body = restoreForRelease(living, access);
+        }
         if (body == null || access.meridian$humanoidReleaseQueued()) {
             return;
         }
@@ -398,9 +412,30 @@ public final class HumanoidFabric implements ModInitializer {
             QiInventory settledLoss = settleRemovedBody(entity, body);
             worldState.archiveDonations(entity, body.currentBody());
             QiInventory released = QiInventory.combine(List.of(settledLoss, body.releaseInventory()));
-            enqueueRelease(entity, released);
+            // 出生时欠区域的那部分没还清的，交回时扣掉（待核 9）。
+            enqueueRelease(entity, HumanoidRegionDebts.removed(living, body, released));
         } catch (RuntimeException failure) {
             LOGGER.error("类人实体移除释放失败 subject={}", entity.getStringUUID(), failure);
+        }
+    }
+
+    private static HumanoidBodyState restoreForRelease(LivingEntity living, HumanoidEntityAccess access) {
+        // 读档后还没人查过身体就离开世界（自然消失、被转化）：先按存档恢复，身体里的真元才能还给区域。
+        // 读档中或读档失败的不动，原始标签留给排查。
+        byte[] saved = access.meridian$humanoidSavedBody();
+        if (!isReady() || saved == null || saved.length == 0
+                || access.meridian$humanoidLoading() || access.meridian$humanoidLoadFailed()) {
+            return null;
+        }
+        HumanoidSpecies species = HumanoidSpeciesHooks.claimed(living).orElse(null);
+        if (species == null) {
+            return null;
+        }
+        try {
+            return HumanoidHealthHost.bodyState(living, species, now());
+        } catch (RuntimeException failure) {
+            LOGGER.error("类人实体移除前恢复存档身体失败 subject={}", living.getStringUUID(), failure);
+            return null;
         }
     }
 
@@ -419,7 +454,7 @@ public final class HumanoidFabric implements ModInitializer {
             return;
         }
         try {
-            body.pauseAging(now());
+            enqueueRelease(living, body.pauseAging(now()));
         } catch (RuntimeException failure) {
             report(living, failure);
         }

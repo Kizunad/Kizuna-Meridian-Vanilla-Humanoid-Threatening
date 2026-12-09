@@ -33,6 +33,8 @@ public final class HumanoidApproachGameTest {
     private static final double JUMP = 2.5;
     private static final int WALL_RADIUS = 9;
     private static final int WALL_HEIGHT = 4;
+    /** 往东挪这么远：离所有用例的场地都远，那里的区块没加载。 */
+    private static final int UNLOADED = 8192;
 
     @GameTest(maxTicks = TIMEOUT)
     public void villagerSpawnsUnseenFarAwayAndWalksUp(GameTestHelper context) {
@@ -110,6 +112,28 @@ public final class HumanoidApproachGameTest {
         release(context, player);
         fixture.close();
         check(context, guest.isRemoved() && phase(visit).isEmpty(), "被找的人下线后来客还在路上");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void unreachableWalkerIsStillTakenAwayWhenPlayerLeaves(GameTestHelper context) {
+        // 来客挪进没加载的区块：实体分区不可访问，按 uuid 查不到它。再叫一次要交回同一位，下线时也照样清走、不留孤儿。
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 4);
+        UUID visit = UUID.randomUUID();
+        Mob guest = summon(context, player, visit, EntityTypes.VILLAGER);
+        guest.setPos(guest.getX() + UNLOADED, guest.getY(), guest.getZ());
+        check(context, !guest.isRemoved() && context.getLevel().getEntity(visit) == null,
+                "前提不成立：挪进没加载的区块后按 uuid 还查得到来客");
+        Optional<? extends Mob> again = HumanoidVisitors.approach(player, visit, Component.literal("来客"),
+                new HumanoidVisitors.Guest<>(EntityTypes.VILLAGER, null));
+        check(context, again.isPresent() && again.get() == guest, "同一次来访又叫了一位：" + again);
+        release(context, player);
+        fixture.close();
+        check(context, guest.isRemoved() && guest.getRemovalReason() == Entity.RemovalReason.DISCARDED,
+                "查不到的来客在被找的人下线后没清走：" + guest.getRemovalReason());
+        check(context, phase(visit).isEmpty(), "来访记录还在");
         context.succeed();
     }
 

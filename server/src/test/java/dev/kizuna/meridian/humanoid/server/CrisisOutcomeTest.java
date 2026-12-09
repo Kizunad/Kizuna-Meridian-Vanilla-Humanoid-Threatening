@@ -159,6 +159,20 @@ public class CrisisOutcomeTest {
     }
 
     @Test
+    public void lossToANewLeaderKeepsWhatTheOldGrudgeCarried() {
+        // 输给另一个头目、旧记仇的人还带着夺走的东西：新头目从头记起，旧的东西转到他身上，这次的接在后面。
+        CrisisRecord record = arrived(0, false).toBuilder().setGrudge(grudge(2).toBuilder().addCarried(SCROLL))
+                .build();
+        ByteString potion = ByteString.copyFromUtf8("potion");
+        Grudge grudge = CrisisOutcome.settle(record, CrisisOutcome.Settlement.loss(potion), ENTRIES, RULES, 7)
+                .getGrudge();
+        assertEquals(1, grudge.getEncounters());
+        assertEquals(LEADER, grudge.getEntity());
+        assertEquals("test:feud", grudge.getParty());
+        assertEquals(List.of(SCROLL, potion), grudge.getCarriedList());
+    }
+
+    @Test
     public void escapeNeedsDistanceAndUnseenTimeOrOutlastingTheDay() {
         // 远了但刚被看见不算；远了又 30 秒没被看见算；近的不算；撑过一天不论远近都算。
         Pending pending = Pending.newBuilder().setArrived(true).setArrivedAt(NOW).setLastSeenAt(NOW).build();

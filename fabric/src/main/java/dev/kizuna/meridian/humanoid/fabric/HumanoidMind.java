@@ -37,6 +37,8 @@ final class HumanoidMind {
     private double strikeDistance = NO_STRIKE_DISTANCE;
     private boolean pathed;
     private int pathedTick;
+    /** 连续几次寻路没找到能到的路；找到一次就清零。 */
+    private int pathFailures;
     private HumanoidPressure.Sighting sighting;
     private long unpressedSinceMillis;
     private String lastFailure = "";
@@ -56,10 +58,15 @@ final class HumanoidMind {
         return cornered;
     }
 
-    void pathed(int tick) {
-        // 记下这次寻路发生在实体的第几个 tick。
+    void pathed(int tick, boolean reached) {
+        // 记下这次寻路发生在实体的第几个 tick，以及是不是又没找到能到的路。
         pathed = true;
         pathedTick = tick;
+        pathFailures = reached ? 0 : pathFailures + 1;
+    }
+
+    int pathFailures() {
+        return pathFailures;
     }
 
     boolean pathedWithin(int tick, int ticks) {

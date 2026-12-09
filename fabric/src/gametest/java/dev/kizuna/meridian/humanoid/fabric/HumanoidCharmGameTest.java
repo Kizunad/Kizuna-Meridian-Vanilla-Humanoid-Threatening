@@ -14,6 +14,7 @@ import dev.kizuna.meridian.brewing.server.BrewQuality;
 import dev.kizuna.meridian.brewing.server.BrewThresholds;
 import dev.kizuna.meridian.brewing.server.BrewUse;
 import dev.kizuna.meridian.brewing.server.CharmController;
+import dev.kizuna.meridian.human.protocol.pb.ControlMessages.ControlIntent;
 import dev.kizuna.meridian.humanoid.server.HumanoidTier;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
@@ -67,6 +68,32 @@ public final class HumanoidCharmGameTest {
     private static final BlockPos SUBJECT = new BlockPos(2, 1, 2);
     private static final BlockPos TARGET = new BlockPos(2, 1, 4);
     private static final BlockPos CASTER = new BlockPos(6, 1, 6);
+    /** 受控玩家落水的那一格，以及要去的方向（水外几格）。 */
+    private static final BlockPos POOL = new BlockPos(4, 1, 2);
+    private static final double SHORE_OFFSET = 6;
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void controlledPlayerSwimsUpInWater(GameTestHelper context) {
+        // 落水的受控玩家不在地面，原来不重算路线、也不给跳跃，就一直沉在水里；在水里要按住跳上浮，朝目标划。
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        var player = fixture.player();
+        context.setBlock(POOL, Blocks.WATER);
+        context.setBlock(POOL.above(), Blocks.WATER);
+        Vec3 inWater = Vec3.atBottomCenterOf(context.absolutePos(POOL));
+        player.snapTo(inWater.x, inWater.y, inWater.z, 0, 0);
+        var intent = ControlIntent.newBuilder().setYaw(0);
+        try {
+            var body = BodyProtobuf.fromMessage(CrisisGameTests.body(player));
+            HumanoidPlayerPath.move(player, inWater.add(SHORE_OFFSET, 0, 0), body, intent);
+            context.assertTrue(intent.getJump(), "落水的受控玩家没有按跳上浮");
+            context.assertTrue(intent.getForward() != 0 || intent.getSideways() != 0, "落水的受控玩家没有朝目标划水");
+        } catch (RuntimeException failure) {
+            // 断言失败也让测试玩家下线，不然它留在世界里，会被后面测试的怪物当成目标。
+            fixture.close();
+            throw failure;
+        }
+        CrisisGameTests.finish(context, fixture);
+    }
 
     @GameTest(maxTicks = TIMEOUT)
     public void charmCultivatorCastsAtCasterTargetAndThenFollows(GameTestHelper context) {

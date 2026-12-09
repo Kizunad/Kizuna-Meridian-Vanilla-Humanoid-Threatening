@@ -14,9 +14,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.fabric.impl.networking.RegistrationPayload;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -26,6 +29,10 @@ import net.minecraft.server.level.ServerPlayer;
 public final class HumanoidCrisisGameTest {
     private static final int ATTACH_TIMEOUT = 400;
     private static final double BREAKTHROUGH_HEAT = 60;
+    /** 退出重进之间隔的 tick。 */
+    private static final int RELOG_GAP_TICKS = 3;
+    /** 拿「已了结场数」做记号：在线时间每步都变，这个只有收场才动。 */
+    private static final int SETTLED_MARKER = 1_000;
 
     @GameTest(maxTicks = ATTACH_TIMEOUT)
     public void recordFollowsOnlineTimeIntoTheBody(GameTestHelper context) {
@@ -41,6 +48,41 @@ public final class HumanoidCrisisGameTest {
                 context.assertTrue(stored.equals(memory), Component.literal("身体里的招敌记录和内存不一致"));
                 context.assertTrue(stored.getOnlineTicks() > attachedAt, Component.literal("在线时间没往前走"));
                 finish(context, fixture);
+            });
+        });
+    }
+
+    @GameTest(maxTicks = ATTACH_TIMEOUT)
+    public void unsavedRecordSurvivesDisconnectWhileBodyIsPaused(GameTestHelper context) {
+        // 下线那一刻身体读不到（宿主暂停了这具身体），没写回的招敌记录要留到下次进服再写，不能直接丢掉。
+        CrisisTestPlayer first = CrisisTestPlayer.create(context);
+        ServerPlayer player = first.player();
+        waitUntil(context, () -> engine().record(player).isPresent(), () -> {
+            var unregister = new RegistrationPayload(RegistrationPayload.UNREGISTER,
+                    List.of(Identifier.parse("meridian:body_view")));
+            player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(unregister));
+            waitUntil(context, () -> new CrisisBodies().read(player).isEmpty(), () -> {
+                int marker = engine().record(player).orElseThrow().getSettledCount() + SETTLED_MARKER;
+                engine().update(player, record -> record.toBuilder().setSettledCount(marker).build());
+                first.close();
+                context.runAfterDelay(RELOG_GAP_TICKS, () -> {
+                    CrisisTestPlayer second = first.rejoin(context);
+                    ServerPlayer back = second.player();
+                    waitUntil(context, () -> engine().record(back).isPresent(), () -> {
+                        try {
+                            int settled = engine().record(back).orElseThrow().getSettledCount();
+                            context.assertTrue(settled == marker,
+                                    Component.literal("暂停时下线，没写回的招敌记录丢了：" + settled));
+                            context.assertTrue(CrisisRecords.read(body(back)).getSettledCount() == marker,
+                                    Component.literal("重进以后留着的招敌记录没写回身体"));
+                        } catch (RuntimeException failure) {
+                            // 断言失败也让测试玩家下线，不然它留在世界里，会被后面测试的怪物当成目标。
+                            second.close();
+                            throw failure;
+                        }
+                        finish(context, second);
+                    });
+                });
             });
         });
     }

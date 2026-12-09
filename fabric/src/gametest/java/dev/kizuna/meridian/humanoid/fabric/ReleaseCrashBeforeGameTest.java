@@ -18,6 +18,7 @@ public final class ReleaseCrashBeforeGameTest {
         var entity = AuditReproSupport.villager(context, UUID.randomUUID());
         var response = AuditReproSupport.inspect(entity);
         context.assertTrue(response.hasBody(), "无法创建待释放身体：" + response);
+        AuditReproSupport.forgiveRegionDebt(entity);
         var sender = AuditReproSupport.sender();
         var human = AuditReproSupport.human();
         // GameTest 重启会重置世界时钟；每轮选择新区域，避免旧窗口决定本轮等待时长。

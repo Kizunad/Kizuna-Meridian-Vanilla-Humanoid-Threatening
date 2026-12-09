@@ -90,6 +90,41 @@ final class HumanoidEnvironmentClient {
         return response.hasForgotten() && response.getForgotten().getPersisted();
     }
 
+    Taken take(EnvironmentHostMessages.RegionDraw take) {
+        // 取走（keep = true）：同 ID 重发拿首次结果；未绑定、失败按不可用上报，调用方下一轮用原 ID 再发。
+        var request = EnvironmentHostMessages.EnvironmentHostRequest.newBuilder()
+                .setProtocolVersion(1)
+                .setRequestId(UUID.randomUUID().toString())
+                .setDraw(take)
+                .build();
+        var response = exchange(request);
+        if (response.getUnbound()) {
+            throw unavailable("Human 区域服务尚未绑定", MeridianMessages.FailureCode.ENVIRONMENT_UNAVAILABLE);
+        }
+        if (response.hasFailure()) {
+            throw unavailable("Human 区域取走失败", response.getFailure().getCode());
+        }
+        if (!response.hasDrawn()) {
+            throw unavailable("Human 区域取走没有回结果", MeridianMessages.FailureCode.INTERNAL_ERROR);
+        }
+        var drawn = response.getDrawn();
+        return new Taken(BodyProtobuf.fromInventory(drawn.getDrawnQi()).totalQi(), drawn.getPersisted());
+    }
+
+    boolean forgetTake(String drawId) {
+        // 持有方已把这笔取走记进身体并随存档落盘；删除写盘前为假，下一轮用同一 ID 重发。
+        var request = EnvironmentHostMessages.EnvironmentHostRequest.newBuilder()
+                .setProtocolVersion(1)
+                .setRequestId(UUID.randomUUID().toString())
+                .setForgetDraw(drawId)
+                .build();
+        var response = exchange(request);
+        return response.hasForgottenDraw() && response.getForgottenDraw().getPersisted();
+    }
+
+    /** 一笔取走的结果：实际取到的总元数，以及 Human 是否已把这笔写盘。 */
+    record Taken(double qi, boolean persisted) { }
+
     private EnvironmentHostMessages.RegionQuery position(Entity entity) {
         // 环境服务接收方块坐标，区域查找规则由 Human 解释。
         return EnvironmentHostMessages.RegionQuery.newBuilder()

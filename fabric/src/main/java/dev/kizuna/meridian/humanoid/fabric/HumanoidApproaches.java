@@ -92,15 +92,18 @@ public final class HumanoidApproaches {
         private final UUID player;
         private final Plan plan;
         private final int started;
+        // 手上直接拿着来客：区块方块已加载、实体分区还不可访问时，按 uuid 查不到它，引用照样能用。
+        private Mob guest;
         private Phase phase = Phase.WALKING;
         private double best = Double.MAX_VALUE;
         private int movedAt;
 
-        private Walk(UUID player, Plan plan, int started) {
+        private Walk(UUID player, Plan plan, int started, Mob guest) {
             this.player = player;
             this.plan = plan;
             this.started = started;
             this.movedAt = started;
+            this.guest = guest;
         }
     }
 
@@ -128,9 +131,13 @@ public final class HumanoidApproaches {
                                                 HumanoidVisitors.Guest<T> form, Plan plan) {
         // 同一次来访已经在路上就交回在路上的那一个。
         var type = form.type();
-        if (WALKS.containsKey(visit) && player.level().getEntity(visit) instanceof Mob walking
-                && type.tryCast(walking) != null) {
-            return Optional.of(type.tryCast(walking));
+        Walk existing = WALKS.get(visit);
+        if (existing != null) {
+            Optional<Mob> walking = guest(player.level().getServer(), visit, existing)
+                    .filter(mob -> mob.level() == player.level() && type.tryCast(mob) != null);
+            if (walking.isPresent()) {
+                return Optional.of(type.tryCast(walking.get()));
+            }
         }
         if (!fits(player) || walking() >= MAX_WALKING) {
             return Optional.empty();
@@ -151,12 +158,13 @@ public final class HumanoidApproaches {
             T guest = arrived.get();
             reach(guest, plan.farthest());
             guest.setNoAi(false /* noAi */);
-            if (!closesIn(guest, player)) {
+            // 落在实体分区还不可访问的区块里（方块已加载、实体还没挂上）的不要：既走不动，日后撤走按 uuid 也找不到它。
+            if (level.getEntity(visit) != guest || !closesIn(guest, player)) {
                 guest.discard();
                 continue;
             }
             guest.addTag(WALKER_TAG);
-            Walk walk = new Walk(player.getUUID(), plan, level.getServer().getTickCount());
+            Walk walk = new Walk(player.getUUID(), plan, level.getServer().getTickCount(), guest);
             walk.best = guest.distanceTo(player);
             WALKS.put(visit, walk);
             steer(guest, player);
@@ -204,8 +212,18 @@ public final class HumanoidApproaches {
         }
     }
 
-    private static void step(MinecraftServer server, UUID visit, Walk walk, int now) {
+    private static Optional<Mob> guest(MinecraftServer server, UUID visit, Walk walk) {
+        // 先认手上的引用；它已移除（卸载存盘、换了维度换了对象）再按 uuid 找，找到就换上新引用。
+        if (!walk.guest.isRemoved()) {
+            return walk.guest.isAlive() ? Optional.of(walk.guest) : Optional.empty();
+        }
         Optional<Mob> found = CrisisRetreats.find(server, visit);
+        found.ifPresent(mob -> walk.guest = mob);
+        return found;
+    }
+
+    private static void step(MinecraftServer server, UUID visit, Walk walk, int now) {
+        Optional<Mob> found = guest(server, visit, walk);
         if (found.isEmpty()) {
             // 死了、卸载了、撤走消失了：这次来访不再有人。
             WALKS.remove(visit);
@@ -394,9 +412,11 @@ public final class HumanoidApproaches {
 
     private static void left(ServerPlayer player) {
         // 被找的人下线：还在路上的来客当场清走（和招敌下线清人一样）。
+        // 用手上的引用清：实体分区还不可访问时按 uuid 查不到，清不掉就成了孤儿。
         for (Map.Entry<UUID, Walk> entry : Map.copyOf(WALKS).entrySet()) {
-            if (entry.getValue().player.equals(player.getUUID()) && entry.getValue().phase == Phase.WALKING) {
-                CrisisRetreats.find(player.level().getServer(), entry.getKey()).ifPresent(Entity::discard);
+            Walk walk = entry.getValue();
+            if (walk.player.equals(player.getUUID()) && walk.phase == Phase.WALKING) {
+                guest(player.level().getServer(), entry.getKey(), walk).ifPresent(Entity::discard);
                 WALKS.remove(entry.getKey());
             }
         }

@@ -126,6 +126,39 @@ public final class HumanoidAuditReproGameTest {
         context.succeed();
     }
 
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void loadFailedBodyIsNeverRebornByAi(GameTestHelper context) throws IOException {
+        // 坏档实体不归大脑管；准备会话、读档位这些入口都不能给它出生新身体，盖掉原始标签。
+        Villager entity = AuditReproSupport.villager(context, UUID.randomUUID());
+        context.assertTrue(AuditReproSupport.inspect(entity).hasBody(), "初始身体未创建");
+        CompoundTag saved = HumanoidEntityNbt.save(entity);
+        ListTag wrong = new ListTag();
+        wrong.add(StringTag.valueOf("not-a-receipt"));
+        CompoundTag original = saved.getCompoundOrEmpty(AuditReproSupport.BODY_TAG);
+        original.put("receipts", wrong);
+        byte[] originalBytes = encodeNbt(original);
+        HumanoidEntityNbt.load(entity, saved);
+        try {
+            assertBodyLoadFailure(context, entity);
+            entity.setNoAi(false /* aiDisabled */);
+            context.assertTrue(!HumanoidBrain.managed(entity), "坏档实体仍归大脑管");
+            context.assertTrue(HumanoidTiers.of(entity).isEmpty(), "坏档实体还读得出档位");
+            boolean rejected = false;
+            try {
+                HumanoidTechniqueHost.prepare(entity);
+            } catch (IllegalStateException expected) {
+                rejected = true;
+            }
+            context.assertTrue(rejected, "坏档实体准备会话时没有被拒绝");
+            assertOriginalBodySaved(context, entity, originalBytes);
+            assertBodyLoadFailure(context, entity);
+        } finally {
+            // 断言失败也要移走：开着 AI 的坏档实体留在世界里，每 tick 报错拖慢后面的测试。
+            entity.discard();
+        }
+        context.succeed();
+    }
+
     private static void assertBodyLoadFailure(GameTestHelper context, Villager entity) {
         // 已认领实体的坏档始终返回宿主错误，不能变成未绑定或创建新身体。
         var response = AuditReproSupport.inspect(entity);

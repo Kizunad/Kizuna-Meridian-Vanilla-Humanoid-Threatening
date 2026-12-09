@@ -1,10 +1,12 @@
 package dev.kizuna.meridian.humanoid.fabric;
 
 import dev.kizuna.meridian.humanoid.server.HumanoidBodyGenerator;
+import dev.kizuna.meridian.human.server.HumanAgingRules;
 import dev.kizuna.meridian.humanoid.server.HumanoidSpecies;
 import dev.kizuna.meridian.humanoid.server.HumanoidVariant;
 import dev.kizuna.meridian.humanoid.server.RegionInventory;
 import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages;
+import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.HealthHostProtobuf;
 import dev.kizuna.meridian.protocol.pb.BodyMessages;
 import dev.kizuna.meridian.vanilla.fabric.VanillaDamageFabric;
@@ -29,6 +31,9 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.portal.TeleportTransition;
+import net.minecraft.world.phys.Vec3;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -38,6 +43,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 
 import static dev.kizuna.meridian.humanoid.fabric.HumanoidGameTestTicks.DEFAULT_TIMEOUT;
 
@@ -58,6 +64,16 @@ public final class HumanoidGameTest {
     private static final int RAID_GRID_WIDTH = 8;
     private static final long CLOCK_ADVANCE_TICKS = 2;
     private static final UUID CLOCK_ENTITY_ID = UUID.fromString("00000000-0000-0000-0000-000000000000");
+    /** 绑定时只剩的寿元，按主世界倍率折成现实秒：半秒，比没结清的那一段短，下一次结清一定走到寿尽。 */
+    private static final double DYING_REAL_SECONDS = 0.5;
+    /** 绑定时身体已有这么久没结清，比 DYING_REAL_SECONDS 长。 */
+    private static final long UNSETTLED_MILLIS = 1_000;
+    /** 正头顶空中的落点，地面上走不到。 */
+    private static final double UNREACHABLE_HEIGHT = 30;
+    /** 数寻路次数的窗口；不退避时导航一停就每 5 tick 重寻一次，约 40 次。 */
+    private static final int BACKOFF_WINDOW_TICKS = 200;
+    /** 失败后按 20、40、80 tick 退避，窗口里应只寻四五次。 */
+    private static final int MAX_BACKOFF_PATHS = 8;
     private static final UUID RESTORED_CLOCK_ENTITY_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
     private static final UUID VANILLA_DAMAGE_ENTITY_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
     private static final UUID PLAYER_ATTACK_ENTITY_ID = UUID.fromString("00000000-0000-0000-0000-000000000005");
@@ -487,6 +503,8 @@ public final class HumanoidGameTest {
         disableAi(discarded);
         inspect(killed);
         inspect(discarded);
+        AuditReproSupport.forgiveRegionDebt(killed);
+        AuditReproSupport.forgiveRegionDebt(discarded);
         Object delegate = setHumanDelegate(null);
         try {
             killed.remove(Entity.RemovalReason.KILLED);
@@ -566,6 +584,114 @@ public final class HumanoidGameTest {
         });
     }
 
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void unloadAndDimensionTransferReleaseSettledLoss(GameTestHelper context) {
+        // 卸载区块、跨维度前结清的那一段身体损耗要进释放账本，不能凭空消失。
+        // 寿元只留半秒：结清那一段里寿尽，死亡把身上真元全数释放，结清必有释放可查。
+        Villager unloaded = (Villager) context.spawn(EntityTypes.VILLAGER, SPAWN_X, SPAWN_Y, SPAWN_Z);
+        Villager traveller = (Villager) context.spawn(EntityTypes.VILLAGER, SECOND_SPAWN_X, SPAWN_Y, SPAWN_Z);
+        disableAi(unloaded);
+        disableAi(traveller);
+        context.runAfterDelay(1, () -> {
+            // 绑定和卸载、传送在同一 tick 里：中间没有别的读取先把身体结清，寿尽只能发生在被测的那次结清里。
+            HumanoidBodyState unloadedBody = bindVillagerBody(unloaded, HumanoidVariant.TRUE_QI,
+                    HumanoidGameTest::dyingSoon);
+            HumanoidBodyState travellerBody = bindVillagerBody(traveller, HumanoidVariant.TRUE_QI,
+                    HumanoidGameTest::dyingSoon);
+            double unloadedBefore = unloadedBody.releaseInventory().totalQi();
+            double unloadedReleased = releasedDuring(() -> unloaded.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK));
+            double unloadedLoss = unloadedBefore - unloadedBody.releaseInventory().totalQi();
+            context.assertTrue(unloadedLoss > 0, "卸载时身体没有寿尽释放，测不出结清丢失");
+            context.assertTrue(unloadedReleased > 0, "卸载时结清的损耗没有进释放账本：损耗 " + unloadedLoss);
+
+            var nether = traveller.level().getServer().getLevel(Level.NETHER);
+            var destination = BlockPos.containing(traveller.position());
+            nether.getChunkAt(destination);
+            var transition = new TeleportTransition(nether,
+                    Vec3.atCenterOf(destination), Vec3.ZERO,
+                    traveller.getYRot(), traveller.getXRot(), Set.of(),
+                    TeleportTransition.PLACE_PORTAL_TICKET);
+            double travellerBefore = travellerBody.releaseInventory().totalQi();
+            Entity[] arrived = new Entity[1];
+            double travellerReleased = releasedDuring(() -> arrived[0] = traveller.teleport(transition));
+            double travellerLoss = travellerBefore - travellerBody.releaseInventory().totalQi();
+            if (arrived[0] != null) {
+                arrived[0].discard();
+            }
+            context.assertTrue(arrived[0] instanceof Villager, "村民没有实际跨维传送");
+            context.assertTrue(travellerLoss > 0, "传送时身体没有寿尽释放，测不出结清丢失");
+            context.assertTrue(travellerReleased > 0, "跨维时结清的损耗没有进释放账本：损耗 " + travellerLoss);
+            context.succeed();
+        });
+    }
+
+    private static double releasedDuring(Runnable action) {
+        // 同一 tick 内动作前后新入队的释放合计多少元；入队和重试都在主线程，动作期间队列只增不减。
+        try {
+            int start = pendingCount();
+            action.run();
+            var pending = pendingEntries();
+            double released = 0;
+            for (int index = start; index < pending.size(); index++) {
+                released += BodyProtobuf.fromInventory(pending.get(index).getReleasedQi()).totalQi();
+            }
+            return released;
+        } catch (Exception failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void lightningKeepsVillagerWhoseSavedBodyIsNotBoundYet(GameTestHelper context) {
+        // 读档后还没查过身体的村民身上带着存档身体；雷击走和平分支，不能转成女巫把身体丢掉。
+        ServerLevel world = context.getLevel();
+        world.getServer().setDifficulty(Difficulty.NORMAL, true /* forceDifficulty */);
+        Villager original = (Villager) context.spawn(EntityTypes.VILLAGER, SPAWN_X, SPAWN_Y, SPAWN_Z);
+        disableAi(original);
+        inspect(original);
+        CompoundTag saved = HumanoidEntityNbt.save(original);
+        original.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+        Villager restored = AuditReproSupport.restoredVillager(context, saved);
+        HumanoidEntityAccess access = (HumanoidEntityAccess) restored;
+        context.assertTrue(access.meridian$humanoidBody() == null && access.meridian$humanoidSavedBody().length > 0,
+                "读档村民应带着存档身体、还没绑定");
+        strikeByLightning(context, restored);
+        context.runAfterDelay(1, () -> {
+            var witches = world.getEntities(EntityTypes.WITCH, restored.getBoundingBox().inflate(1), entity -> true);
+            // 转出来的女巫先清掉再断言，不留到后面的测试里乱跑。
+            witches.forEach(Entity::discard);
+            context.assertTrue(restored.isAlive() && !restored.isRemoved(), "带存档身体的村民被雷劈后没有留下");
+            context.assertTrue(witches.isEmpty(), "带存档身体的村民被雷劈成了女巫");
+            context.assertTrue(!access.meridian$humanoidReleaseQueued(), "带存档身体的村民雷击后登记了释放");
+            restored.discard();
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void unreachableDestinationBacksOffRepathing(GameTestHelper context) {
+        // 走不到的落点：导航停下以后不能每 5 tick 重跑一次寻路，失败一次就隔得更久再试。
+        Mob mob = context.spawn(EntityTypes.VINDICATOR, SPAWN_X, SPAWN_Y, SPAWN_Z);
+        disableAi(mob);
+        var mind = new HumanoidMind();
+        var unreachable = mob.position().add(0, UNREACHABLE_HEIGHT, 0);
+        var directive = HumanoidMotion.Directive.moveTo(unreachable, HumanoidMotion.Pace.APPROACH);
+        int start = mob.tickCount;
+        int paths = 0;
+        for (int tick = start; tick < start + BACKOFF_WINDOW_TICKS; tick++) {
+            mob.tickCount = tick;
+            HumanoidMotion.apply(mob, mind, directive, HumanoidGoalAdapter.SPEEDS);
+            if (mind.pathedWithin(tick, 1)) {
+                paths++;
+            }
+            // 走到了局部路径的尽头：导航空闲，原来就会触发「空闲重寻」。
+            mob.getNavigation().stop();
+        }
+        mob.discard();
+        context.assertTrue(paths <= MAX_BACKOFF_PATHS, "走不到的落点 " + BACKOFF_WINDOW_TICKS + " tick 里寻路 " + paths + " 次");
+        context.succeed();
+    }
+
     private static LightningSurvivor strikeBoundVillager(GameTestHelper context, HumanoidVariant variant) {
         // 显式生成指定档位，雷击后检查着火和真实身体损伤，不能只取消整个雷击方法。
         Villager villager = (Villager) context.spawn(EntityTypes.VILLAGER,
@@ -585,6 +711,23 @@ public final class HumanoidGameTest {
     }
 
     private static HumanoidBodyState bindVillagerBody(Villager villager, HumanoidVariant variant) {
+        return bindVillagerBody(villager, variant, UnaryOperator.identity());
+    }
+
+    private static BodyMessages.BodySnapshot dyingSoon(BodyMessages.BodySnapshot body) {
+        // 年龄和已耗寿元不动，寿命上限压到主世界再走半秒就到；结清游标往回拨一秒，下一次结清必定跨过寿尽。
+        var vitality = body.getVitality();
+        double left = HumanAgingRules.configured().agingRate("minecraft:overworld") * DYING_REAL_SECONDS;
+        double limit = vitality.getAgeSeconds() + vitality.getSpentLifespanSeconds() + left;
+        var settledAt = body.getSettledAt();
+        return body.toBuilder()
+                .setVitality(vitality.toBuilder().setLifespanLimitSeconds(limit))
+                .setSettledAt(settledAt.toBuilder().setElapsedMillis(settledAt.getElapsedMillis() - UNSETTLED_MILLIS))
+                .build();
+    }
+
+    private static HumanoidBodyState bindVillagerBody(Villager villager, HumanoidVariant variant,
+                                                      UnaryOperator<BodyMessages.BodySnapshot> edit) {
         // 用真实生成器和存档恢复入口绑定指定档位，避免随机抽样漏掉某一档。
         var region = HumanoidFabric.region(villager);
         BodyMessages.TimeCursor now = HumanoidFabric.now();
@@ -592,7 +735,7 @@ public final class HumanoidGameTest {
         var request = new HumanoidBodyGenerator.GenerationRequest(
                 HumanoidSpecies.VILLAGER, variant, entityId, region.inventory(), now);
         long worldSeed = ((ServerLevel) villager.level()).getSeed();
-        BodyMessages.BodySnapshot snapshot = HumanoidFabric.generator().generate(request, worldSeed);
+        BodyMessages.BodySnapshot snapshot = edit.apply(HumanoidFabric.generator().generate(request, worldSeed));
         var saved = new HumanoidBodyState.SavedBody(entityId, snapshot.toByteArray(), new byte[0][], region.sourceId());
         HumanoidBodyState body = HumanoidBodyState.restore(entityId, saved, now, HumanoidSpecies.VILLAGER);
         ((HumanoidEntityAccess) villager).meridian$humanoidBody(body);
@@ -654,6 +797,7 @@ public final class HumanoidGameTest {
                 SPAWN_X, SPAWN_Y, SPAWN_Z);
         disableAi(villager);
         inspect(villager);
+        AuditReproSupport.forgiveRegionDebt(villager);
         // 26.2 的转化参数显式写出：保留装备与拾取能力，与旧版 convertTo(type, true) 相同，转化后无额外初始化。
         Mob converted = villager.convertTo(EntityTypes.ZOMBIE_VILLAGER,
                 ConversionParams.single(villager, true /* keepEquipment */, true /* preserveCanPickUpLoot */),

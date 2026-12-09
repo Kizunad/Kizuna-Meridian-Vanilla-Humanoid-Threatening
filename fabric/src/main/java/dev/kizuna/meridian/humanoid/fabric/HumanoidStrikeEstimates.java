@@ -21,6 +21,7 @@ import dev.kizuna.meridian.vanilla.fabric.VanillaDamageFabric;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.Optional;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
@@ -130,7 +131,7 @@ final class HumanoidStrikeEstimates {
                 && !targetId.equals(self.getStringUUID())) {
             return false;
         }
-        return StrikeGeometry.covers(sector(caster, strike), point(self.position()));
+        return StrikeGeometry.covers(sector(caster, strike, active.getSelectedHand()), point(self.position()));
     }
 
     static Optional<Exit> exit(Mob self, HumanoidOpponent opponent) {
@@ -144,7 +145,7 @@ final class HumanoidStrikeEstimates {
         if (!covers(self, opponent.entity(), cast.get().active(), strike)) {
             return Optional.empty();
         }
-        var sector = sector(opponent.entity(), strike);
+        var sector = sector(opponent.entity(), strike, cast.get().active().getSelectedHand());
         double distance = StrikeGeometry.exitDistance(sector, point(self.position()));
         Vec3 away = HumanoidMotion.away(self, opponent.entity());
         Vec3 destination = self.position().add(away.scale(distance));
@@ -162,10 +163,11 @@ final class HumanoidStrikeEstimates {
         return Optional.of(new Exit(Math.max(distance, walkingDistance), destination));
     }
 
-    private static StrikeGeometry.Sector sector(LivingEntity caster, WeaponStrike strike) {
-        // 朝向为施放者 yaw 加目录朝向偏移；距离和功法库的判定一样加上施放者手上兵器的长度。
+    private static StrikeGeometry.Sector sector(LivingEntity caster, WeaponStrike strike, Hand hand) {
+        // 朝向为施放者 yaw 加目录朝向偏移；距离和功法库的判定一样加上起手选定那只手上兵器的长度。
         double facing = caster.getYRot() + strike.getFacingOffset().getValue();
-        double reach = TechniqueWeaponLengths.extend(strike, caster.getMainHandItem()).getDistance().getValue();
+        InteractionHand held = hand == Hand.OFF_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+        double reach = TechniqueWeaponLengths.extend(strike, caster.getItemInHand(held)).getDistance().getValue();
         return new StrikeGeometry.Sector(point(caster.position()), facing, reach, halfAngle(strike));
     }
 

@@ -183,6 +183,7 @@ public final class InheritanceGameTest {
         elder.setNoAi(true /* noAi */);
         elder.setNoGravity(true /* noGravity */);
         var state = HumanoidTechniqueHost.prepare(elder).body();
+        AuditReproSupport.forgiveRegionDebt(elder);
         state.openOne("human:hand_meridian", HumanoidFabric.config().openedLumenGain());
         var source = state.currentBody().meridianStates().stream()
                 .filter(item -> item.opening().stage() == MeridianOpening.Stage.OPENED)
