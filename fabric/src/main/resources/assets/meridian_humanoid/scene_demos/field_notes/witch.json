@@ -1,0 +1,480 @@
+{
+  "title": "demo.meridian_humanoid.field_notes.witch.title",
+  "camera": {
+    "yaw": 16,
+    "pitch": 12,
+    "zoom": 0.9,
+    "focus": [
+      4.75,
+      1.6,
+      1.5
+    ]
+  },
+  "blocks": [
+    {
+      "at": [
+        1,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        1,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        1,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    }
+  ],
+  "actors": [
+    {
+      "id": "hero",
+      "type": "player",
+      "at": [
+        2.0,
+        1,
+        1.5
+      ],
+      "yaw": -90,
+      "main_hand": "minecraft:iron_sword"
+    },
+    {
+      "id": "foe",
+      "type": "minecraft:witch",
+      "at": [
+        7.5,
+        1,
+        1.5
+      ],
+      "yaw": 90,
+      "main_hand": "minecraft:potion"
+    }
+  ],
+  "steps": [
+    {
+      "text": "demo.meridian_humanoid.field_notes.witch.drink",
+      "ticks": 60,
+      "actions": [
+        {
+          "do": "highlight",
+          "box": [
+            7,
+            1,
+            1,
+            7,
+            2,
+            1
+          ],
+          "tone": "note",
+          "label": "demo.meridian_humanoid.field_notes.witch.label.drink"
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.witch.drink.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.witch.break",
+      "ticks": 60,
+      "actions": [
+        {
+          "do": "highlight",
+          "box": [
+            7,
+            1,
+            1,
+            7,
+            2,
+            1
+          ],
+          "tone": "note",
+          "label": "demo.meridian_humanoid.field_notes.witch.label.drink",
+          "from": 0,
+          "to": 0.6
+        },
+        {
+          "do": "move",
+          "actor": "hero",
+          "yaw": [
+            -90,
+            -90
+          ],
+          "path": [
+            [
+              2.0,
+              1,
+              1.5
+            ],
+            [
+              6.4,
+              1,
+              1.5
+            ]
+          ],
+          "from": 0.1,
+          "to": 0.6
+        },
+        {
+          "do": "particles",
+          "kind": "spark",
+          "at": [
+            7.3,
+            2.2,
+            1.5
+          ],
+          "spread": [
+            0.15,
+            0.15,
+            0.15
+          ],
+          "count": 12,
+          "from": 0.6,
+          "to": 0.8
+        },
+        {
+          "do": "highlight",
+          "box": [
+            7,
+            1,
+            1,
+            7,
+            2,
+            1
+          ],
+          "tone": "wrong",
+          "label": "demo.meridian_humanoid.field_notes.witch.label.broken",
+          "from": 0.6
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.witch.break.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.witch.lob",
+      "ticks": 70,
+      "actions": [
+        {
+          "do": "move",
+          "actor": "hero",
+          "yaw": [
+            -90,
+            -90
+          ],
+          "path": [
+            [
+              6.4,
+              1,
+              1.5
+            ],
+            [
+              2.0,
+              1,
+              1.5
+            ]
+          ],
+          "from": 0,
+          "to": 0.3
+        },
+        {
+          "do": "hold",
+          "actor": "foe",
+          "item": "minecraft:splash_potion"
+        },
+        {
+          "do": "item",
+          "item": "minecraft:splash_potion",
+          "path": [
+            [
+              7.0,
+              2.6,
+              1.5
+            ],
+            [
+              2.2,
+              1.4,
+              1.5
+            ]
+          ],
+          "arc": 2.0,
+          "size": 0.7,
+          "from": 0.4,
+          "to": 0.7
+        },
+        {
+          "do": "particles",
+          "kind": "splash",
+          "at": [
+            2.0,
+            2.0,
+            1.5
+          ],
+          "spread": [
+            0.4,
+            0.5,
+            0.4
+          ],
+          "count": 14,
+          "from": 0.7,
+          "to": 0.95
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.witch.lob.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.witch.mist",
+      "ticks": 70,
+      "actions": [
+        {
+          "do": "particles",
+          "kind": "splash",
+          "at": [
+            6.6,
+            2.5,
+            1.5
+          ],
+          "spread": [
+            0.5,
+            0.2,
+            0.3
+          ],
+          "count": 14,
+          "from": 0.15,
+          "to": 0.5
+        },
+        {
+          "do": "highlight",
+          "box": [
+            2,
+            1,
+            1,
+            2,
+            2,
+            1
+          ],
+          "tone": "wrong",
+          "label": "demo.meridian_humanoid.field_notes.witch.label.again",
+          "from": 0.5
+        },
+        {
+          "do": "particles",
+          "kind": "splash",
+          "at": [
+            2.0,
+            2.0,
+            1.5
+          ],
+          "spread": [
+            0.3,
+            0.5,
+            0.3
+          ],
+          "count": 10,
+          "from": 0.5,
+          "to": 0.8
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.witch.mist.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.witch.milk",
+      "ticks": 50,
+      "actions": [
+        {
+          "do": "hold",
+          "actor": "hero",
+          "item": "minecraft:milk_bucket"
+        },
+        {
+          "do": "highlight",
+          "box": [
+            2,
+            1,
+            1,
+            2,
+            2,
+            1
+          ],
+          "tone": "place",
+          "label": "demo.meridian_humanoid.field_notes.witch.label.milk",
+          "from": 0.5
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.witch.milk.detail"
+    }
+  ]
+}

@@ -1,0 +1,605 @@
+{
+  "title": "demo.meridian_humanoid.field_notes.pillager.title",
+  "camera": {
+    "yaw": 16,
+    "pitch": 12,
+    "zoom": 0.62,
+    "focus": [
+      6.5,
+      1.6,
+      1.5
+    ]
+  },
+  "blocks": [
+    {
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        0,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        0,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        1,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        1,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        1,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        9,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        9,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        9,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        10,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        10,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        10,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        11,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        11,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        11,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        12,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        12,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        12,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    }
+  ],
+  "actors": [
+    {
+      "id": "hero",
+      "type": "player",
+      "at": [
+        1.5,
+        1,
+        1.5
+      ],
+      "yaw": -90,
+      "main_hand": "minecraft:iron_sword"
+    },
+    {
+      "id": "foe",
+      "type": "minecraft:pillager",
+      "at": [
+        8.5,
+        1,
+        1.5
+      ],
+      "yaw": 90,
+      "main_hand": "minecraft:crossbow"
+    }
+  ],
+  "steps": [
+    {
+      "text": "demo.meridian_humanoid.field_notes.pillager.range",
+      "ticks": 60,
+      "actions": [
+        {
+          "do": "highlight",
+          "box": [
+            8,
+            1,
+            1,
+            8,
+            2,
+            1
+          ],
+          "tone": "note",
+          "label": "demo.meridian_humanoid.field_notes.pillager.label.range"
+        },
+        {
+          "do": "item",
+          "item": "minecraft:arrow",
+          "path": [
+            [
+              7.9,
+              2.4,
+              1.5
+            ],
+            [
+              1.8,
+              2.2,
+              1.5
+            ]
+          ],
+          "arc": 0.1,
+          "size": 0.6,
+          "from": 0.3,
+          "to": 0.5
+        },
+        {
+          "do": "item",
+          "item": "minecraft:arrow",
+          "path": [
+            [
+              7.9,
+              2.4,
+              1.5
+            ],
+            [
+              1.8,
+              2.2,
+              1.5
+            ]
+          ],
+          "arc": 0.1,
+          "size": 0.6,
+          "from": 0.6,
+          "to": 0.8
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.pillager.range.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.pillager.retreat",
+      "ticks": 60,
+      "actions": [
+        {
+          "do": "move",
+          "actor": "hero",
+          "yaw": [
+            -90,
+            -90
+          ],
+          "path": [
+            [
+              1.5,
+              1,
+              1.5
+            ],
+            [
+              4.5,
+              1,
+              1.5
+            ]
+          ],
+          "from": 0.1,
+          "to": 0.6
+        },
+        {
+          "do": "move",
+          "actor": "foe",
+          "yaw": [
+            90,
+            90
+          ],
+          "path": [
+            [
+              8.5,
+              1,
+              1.5
+            ],
+            [
+              11.5,
+              1,
+              1.5
+            ]
+          ],
+          "from": 0.3,
+          "to": 0.8
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.pillager.retreat.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.pillager.stand",
+      "ticks": 60,
+      "actions": [
+        {
+          "do": "move",
+          "actor": "hero",
+          "yaw": [
+            -90,
+            -90
+          ],
+          "path": [
+            [
+              4.5,
+              1,
+              1.5
+            ],
+            [
+              8.9,
+              1,
+              1.5
+            ]
+          ],
+          "from": 0.1,
+          "to": 0.6
+        },
+        {
+          "do": "highlight",
+          "box": [
+            8,
+            1,
+            1,
+            11,
+            1,
+            1
+          ],
+          "tone": "place",
+          "label": "demo.meridian_humanoid.field_notes.pillager.label.stand",
+          "from": 0.6
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.pillager.stand.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.pillager.close",
+      "ticks": 70,
+      "actions": [
+        {
+          "do": "item",
+          "item": "minecraft:arrow",
+          "path": [
+            [
+              10.9,
+              2.4,
+              1.5
+            ],
+            [
+              9.1,
+              2.2,
+              0.6
+            ]
+          ],
+          "arc": 0.1,
+          "size": 0.6,
+          "from": 0.25,
+          "to": 0.4
+        },
+        {
+          "do": "item",
+          "item": "minecraft:arrow",
+          "path": [
+            [
+              10.9,
+              2.4,
+              1.5
+            ],
+            [
+              9.1,
+              2.2,
+              1.5
+            ]
+          ],
+          "arc": 0.1,
+          "size": 0.6,
+          "from": 0.3,
+          "to": 0.45
+        },
+        {
+          "do": "item",
+          "item": "minecraft:arrow",
+          "path": [
+            [
+              10.9,
+              2.4,
+              1.5
+            ],
+            [
+              9.1,
+              2.2,
+              2.4
+            ]
+          ],
+          "arc": 0.1,
+          "size": 0.6,
+          "from": 0.35,
+          "to": 0.5
+        },
+        {
+          "do": "particles",
+          "kind": "spark",
+          "at": [
+            9.1,
+            2.2,
+            1.5
+          ],
+          "spread": [
+            0.15,
+            0.15,
+            0.15
+          ],
+          "count": 12,
+          "from": 0.45,
+          "to": 0.65
+        },
+        {
+          "do": "highlight",
+          "box": [
+            8,
+            1,
+            1,
+            8,
+            2,
+            1
+          ],
+          "tone": "wrong",
+          "label": "demo.meridian_humanoid.field_notes.pillager.label.close",
+          "from": 0.45
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.pillager.close.detail"
+    }
+  ]
+}

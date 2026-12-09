@@ -1,0 +1,418 @@
+{
+  "title": "demo.meridian_humanoid.field_notes.vindicator.title",
+  "camera": {
+    "yaw": 16,
+    "pitch": 12,
+    "zoom": 0.85,
+    "focus": [
+      5.0,
+      1.6,
+      1.5
+    ]
+  },
+  "blocks": [
+    {
+      "at": [
+        1,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        1,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        1,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        9,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        9,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        9,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    }
+  ],
+  "actors": [
+    {
+      "id": "hero",
+      "type": "player",
+      "at": [
+        8.0,
+        1,
+        1.5
+      ],
+      "yaw": 90,
+      "main_hand": "minecraft:iron_sword"
+    },
+    {
+      "id": "foe",
+      "type": "minecraft:vindicator",
+      "at": [
+        2.0,
+        1,
+        1.5
+      ],
+      "yaw": -90,
+      "main_hand": "minecraft:iron_axe"
+    }
+  ],
+  "steps": [
+    {
+      "text": "demo.meridian_humanoid.field_notes.vindicator.charge",
+      "ticks": 50,
+      "actions": [
+        {
+          "do": "highlight",
+          "box": [
+            2,
+            1,
+            1,
+            2,
+            2,
+            1
+          ],
+          "tone": "note",
+          "label": "demo.meridian_humanoid.field_notes.vindicator.label.charge"
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.vindicator.charge.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.vindicator.leap",
+      "ticks": 60,
+      "actions": [
+        {
+          "do": "move",
+          "actor": "foe",
+          "yaw": [
+            -90,
+            -90
+          ],
+          "path": [
+            [
+              2.0,
+              1,
+              1.5
+            ],
+            [
+              4.25,
+              2.6,
+              1.5
+            ]
+          ],
+          "from": 0.1,
+          "to": 0.325
+        },
+        {
+          "do": "move",
+          "actor": "foe",
+          "yaw": [
+            -90,
+            -90
+          ],
+          "path": [
+            [
+              4.25,
+              2.6,
+              1.5
+            ],
+            [
+              6.5,
+              1,
+              1.5
+            ]
+          ],
+          "from": 0.325,
+          "to": 0.55
+        },
+        {
+          "do": "particles",
+          "kind": "spark",
+          "at": [
+            7.7,
+            2.3,
+            1.5
+          ],
+          "spread": [
+            0.15,
+            0.15,
+            0.15
+          ],
+          "count": 12,
+          "from": 0.7,
+          "to": 0.9
+        },
+        {
+          "do": "highlight",
+          "box": [
+            6,
+            1,
+            1,
+            8,
+            1,
+            1
+          ],
+          "tone": "wrong",
+          "label": "demo.meridian_humanoid.field_notes.vindicator.label.close",
+          "from": 0.55
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.vindicator.leap.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.vindicator.slack",
+      "ticks": 70,
+      "actions": [
+        {
+          "do": "highlight",
+          "box": [
+            6,
+            1,
+            1,
+            6,
+            2,
+            1
+          ],
+          "tone": "place",
+          "label": "demo.meridian_humanoid.field_notes.vindicator.label.slack"
+        },
+        {
+          "do": "move",
+          "actor": "hero",
+          "yaw": [
+            90,
+            90
+          ],
+          "path": [
+            [
+              8.0,
+              1,
+              1.5
+            ],
+            [
+              7.5,
+              1,
+              1.5
+            ]
+          ],
+          "from": 0.3,
+          "to": 0.55
+        },
+        {
+          "do": "particles",
+          "kind": "spark",
+          "at": [
+            6.7,
+            2.3,
+            1.5
+          ],
+          "spread": [
+            0.15,
+            0.15,
+            0.15
+          ],
+          "count": 12,
+          "from": 0.6,
+          "to": 0.8
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.vindicator.slack.detail"
+    }
+  ]
+}

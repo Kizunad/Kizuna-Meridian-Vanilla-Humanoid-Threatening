@@ -1,0 +1,405 @@
+{
+  "title": "demo.meridian_humanoid.field_notes.evoker.title",
+  "camera": {
+    "yaw": 16,
+    "pitch": 12,
+    "zoom": 0.9,
+    "focus": [
+      4.75,
+      1.6,
+      1.5
+    ]
+  },
+  "blocks": [
+    {
+      "at": [
+        1,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        1,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        1,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        2,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        3,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        4,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        5,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        6,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        7,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        0
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        1
+      ],
+      "state": "minecraft:smooth_stone"
+    },
+    {
+      "at": [
+        8,
+        0,
+        2
+      ],
+      "state": "minecraft:smooth_stone"
+    }
+  ],
+  "actors": [
+    {
+      "id": "hero",
+      "type": "player",
+      "at": [
+        2.0,
+        1,
+        1.5
+      ],
+      "yaw": -90,
+      "main_hand": "minecraft:mace"
+    },
+    {
+      "id": "foe",
+      "type": "minecraft:evoker",
+      "at": [
+        7.5,
+        1,
+        1.5
+      ],
+      "yaw": 90
+    }
+  ],
+  "steps": [
+    {
+      "text": "demo.meridian_humanoid.field_notes.evoker.chant",
+      "ticks": 60,
+      "actions": [
+        {
+          "do": "highlight",
+          "box": [
+            7,
+            1,
+            1,
+            7,
+            2,
+            1
+          ],
+          "tone": "note",
+          "label": "demo.meridian_humanoid.field_notes.evoker.label.chant"
+        },
+        {
+          "do": "particles",
+          "kind": "spark",
+          "at": [
+            7.1,
+            2.3,
+            1.5
+          ],
+          "spread": [
+            0.3,
+            0.3,
+            0.3
+          ],
+          "count": 10,
+          "from": 0.1,
+          "to": 1
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.evoker.chant.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.evoker.break",
+      "ticks": 60,
+      "actions": [
+        {
+          "do": "particles",
+          "kind": "spark",
+          "at": [
+            7.1,
+            2.3,
+            1.5
+          ],
+          "spread": [
+            0.3,
+            0.3,
+            0.3
+          ],
+          "count": 10,
+          "from": 0,
+          "to": 0.6
+        },
+        {
+          "do": "move",
+          "actor": "hero",
+          "yaw": [
+            -90,
+            -90
+          ],
+          "path": [
+            [
+              2.0,
+              1,
+              1.5
+            ],
+            [
+              6.4,
+              1,
+              1.5
+            ]
+          ],
+          "from": 0.05,
+          "to": 0.55
+        },
+        {
+          "do": "particles",
+          "kind": "spark",
+          "at": [
+            7.3,
+            2.2,
+            1.5
+          ],
+          "spread": [
+            0.15,
+            0.15,
+            0.15
+          ],
+          "count": 12,
+          "from": 0.6,
+          "to": 0.8
+        },
+        {
+          "do": "highlight",
+          "box": [
+            7,
+            1,
+            1,
+            7,
+            2,
+            1
+          ],
+          "tone": "wrong",
+          "label": "demo.meridian_humanoid.field_notes.evoker.label.broken",
+          "from": 0.6
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.evoker.break.detail"
+    },
+    {
+      "text": "demo.meridian_humanoid.field_notes.evoker.infused",
+      "ticks": 70,
+      "actions": [
+        {
+          "do": "move",
+          "actor": "hero",
+          "yaw": [
+            -90,
+            -90
+          ],
+          "path": [
+            [
+              6.4,
+              1,
+              1.5
+            ],
+            [
+              2.0,
+              1,
+              1.5
+            ]
+          ],
+          "from": 0,
+          "to": 0.3
+        },
+        {
+          "do": "highlight",
+          "box": [
+            7,
+            1,
+            1,
+            7,
+            2,
+            1
+          ],
+          "tone": "note",
+          "label": "demo.meridian_humanoid.field_notes.evoker.label.infused"
+        },
+        {
+          "do": "particles",
+          "kind": "flame",
+          "at": [
+            7.1,
+            2.3,
+            1.5
+          ],
+          "spread": [
+            0.3,
+            0.3,
+            0.3
+          ],
+          "count": 8,
+          "from": 0.3,
+          "to": 1
+        }
+      ],
+      "detail": "demo.meridian_humanoid.field_notes.evoker.infused.detail"
+    }
+  ]
+}

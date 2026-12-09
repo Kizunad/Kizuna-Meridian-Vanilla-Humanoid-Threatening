@@ -20,6 +20,7 @@ import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.npc.villager.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.WrittenBookContent;
 import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.item.trading.TradeSet;
@@ -43,6 +44,9 @@ public final class HumanoidFieldNotesGameTest {
             Identifier.withDefaultNamespace("librarian/level_1"));
     private static final String TITLE_KEY = "book.meridian_humanoid.field_notes";
     private static final String PAGE_KEY = TITLE_KEY + ".page.";
+    /** 界面框架认的键：成书配的立体示范 ID，空格隔开。 */
+    private static final String SCENES_TAG = "kizuna_inventory_ui:scenes";
+    private static final String SCENE_PREFIX = "meridian_humanoid:field_notes/";
     private static final int NOVICE = 1;
     private static final int ORIGIN = 1;
     private static final int FLOOR = 2;
@@ -99,6 +103,11 @@ public final class HumanoidFieldNotesGameTest {
             String key = PAGE_KEY + (index + 1);
             context.assertTrue(translates(pages.get(index), key), "第 " + (index + 1) + " 页不是 " + key);
         }
+        // 书配的立体示范写在自定义数据里，要跟着交易一起到玩家手上，客户端才认得出这本书。
+        CustomData data = book.get(DataComponents.CUSTOM_DATA);
+        context.assertTrue(data != null, "换出来的书没带自定义数据");
+        String scenes = data.copyTag().getStringOr(SCENES_TAG, "");
+        context.assertTrue(scenes.startsWith(SCENE_PREFIX), "书上没写配的示范：" + scenes);
     }
 
     private static boolean translates(Component text, String key) {
