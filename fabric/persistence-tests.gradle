@@ -16,7 +16,7 @@ def reproClasses = [
                'HumanoidWayfarerProjectileGameTest', 'HumanoidWayfarerDecisionGameTest',
                'HumanoidWayfarerNaturalAiGameTest', 'HumanoidVindicatorWayfarerGameTest',
                'HumanoidCrossSpeciesGameTest',
-               'HumanoidPillagerRangeGameTest', 'HumanoidEnclosedArenaGameTest',
+               'HumanoidPillagerRangeGameTest', 'HumanoidEnclosedArenaGameTest', 'HumanoidEscapeGameTest',
                'HumanoidBodyCacheGameTest', 'HumanoidEvokerBirthGameTest',
                'HumanoidEvokerGameTest', 'HumanoidAdvancementGameTest',
                'HumanoidFieldNotesGameTest', 'HumanoidCrisisGameTest',
@@ -36,6 +36,8 @@ def reproClasses = [
         cache: ['HumanoidBodyCacheGameTest'],
         // 性能基准单独跑，不进常规回归：20 只类人混战，量每 tick 耗时。
         perf: ['HumanoidCrowdPerfGameTest'],
+        // 脱困开关对比基准：100 只类人、一半有目标、其中三成关在石室里，量每 tick 耗时。
+        'escape-perf': ['HumanoidEscapePerfGameTest'],
         normal: ['HumanoidAuditReproGameTest'],
         // 只跑魅惑的两类用例：改魅惑时快速回归、做负对照用。
         charm: ['HumanoidCharmGameTest', 'HumanoidCharmAllyGameTest'],

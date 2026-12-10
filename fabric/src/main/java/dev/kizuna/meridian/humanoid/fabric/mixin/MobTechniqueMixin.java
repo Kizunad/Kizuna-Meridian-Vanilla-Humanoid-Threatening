@@ -4,6 +4,7 @@ import dev.kizuna.meridian.humanoid.fabric.CrisisRaiders;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidBrain;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidBirthPlan;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidCharmController;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidEscape;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidRestrictions;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.DifficultyInstance;
@@ -55,6 +56,11 @@ public abstract class MobTechniqueMixin {
         Mob mob = (Mob) (Object) this;
         if (HumanoidRestrictions.locked(mob)) {
             HumanoidRestrictions.stop(mob);
+            callback.cancel();
+            return;
+        }
+        if (HumanoidEscape.tick(mob)) {
+            // 正在拆挡路的方块：这一 tick 不决策、不走原版 AI，免得被拉走。
             callback.cancel();
             return;
         }

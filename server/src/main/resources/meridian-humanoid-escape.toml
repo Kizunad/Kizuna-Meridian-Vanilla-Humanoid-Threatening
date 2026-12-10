@@ -1,0 +1,41 @@
+# 开脉类人的脱困：被船、矿车困住会下来；有目标或刚挨了打、原版导航走不通时，先绕，绕不过就拆挡路的方块。
+# 只看「急」的开脉生物（有目标、或刚挨打），凡人档不脱困；村民、行商有目标或挨打时一样会拆（用户 12-10 定）。
+# 和平难度、mobGriefing 关掉时不拆，只下船、只绕。拼错的键、越界的值拒绝启动。
+
+[urgency]
+# 挨打以后这么多 tick 内算急。
+recent_hurt_ticks = 100
+# 每只多久看一次（按实体编号错开，一 tick 只看约 1/15）。
+check_interval_ticks = 15
+
+[stuck]
+# 两次检查之间水平位移小于这么多格，而且原版导航说走不通（没有路、路到不了目标、或者卡住），记一次失败。
+distance = 0.5
+# 连续这么多次失败才算卡住。
+checks = 2
+# 判过「没卡住」或「拆不了」以后，这么多 tick 内不再判。
+cache_ticks = 40
+# 离目标这么近（格）就不算卡住，够得着了。
+close_enough = 2.0
+
+[detour]
+# 卡住后先绕：朝目标方向左右各偏这么多度、这么远各取一个点，交给原版导航各试一次，能走通就走。
+angle_degrees = 60.0
+distance = 6.0
+
+[dig]
+# 绕不过就拆：从脚下朝目标拉直线，最多往前看这么多格，找第一列挡路的（按身高），一列最多拆这么多块。
+max_probe_blocks = 4
+max_blocks_per_column = 2
+# 拆一块要几下 = ceil(硬度 × watts_per_hardness ÷ 双臂爆发)。凡人双臂约 1300 W：
+# 石头（硬度 1.5）5 下、木板和圆石（2）6 下、铁块（5）15 下；手里是合适的工具（镐对石头、斧对木头）爆发乘 tool_multiplier。
+watts_per_hardness = 3900.0
+# 每下这么多 tick，挥一次手、方块裂纹往前走一格。
+swing_ticks = 10
+tool_multiplier = 3.0
+
+[limits]
+# 每只拆完一列歇这么多 tick（一列里的两块接着拆）。
+per_mob_cooldown_ticks = 60
+# 全服每 tick 最多开始这么多次拆块，超出的下一 tick 再说。
+global_budget_per_tick = 2
