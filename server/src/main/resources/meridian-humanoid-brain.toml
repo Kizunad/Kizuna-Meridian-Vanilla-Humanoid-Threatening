@@ -112,6 +112,7 @@ diamond_chance = 0.005
 wandering_iron_chance = 0.50
 
 # 每部书只占一份权重。先在身体能用的书里选书，再在这本书能用的入门卷里挑一卷。
+# 抽中的卷整卷必学，所以要开经脉才能学的卷不能放进来（开服会报错），请写进下面的学卷表，那边学不了就跳过。
 [volume_pool.books."meridian_wayfarer:wayfarer"]
 native = "minecraft:pillager"
 weight = 1

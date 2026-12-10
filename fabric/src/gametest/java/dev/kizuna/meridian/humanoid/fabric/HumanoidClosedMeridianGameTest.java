@@ -4,6 +4,7 @@ import dev.kizuna.meridian.humanoid.server.CrisisParty;
 import dev.kizuna.meridian.humanoid.server.HumanoidBrainConfig;
 import dev.kizuna.meridian.humanoid.server.HumanoidSpecies;
 import dev.kizuna.meridian.humanoid.server.HumanoidTier;
+import dev.kizuna.meridian.humanoid.server.VolumePool;
 import dev.kizuna.meridian.humanoid.server.VolumeTable;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.server.TechniqueState;
@@ -29,6 +30,8 @@ public final class HumanoidClosedMeridianGameTest {
     private static final String WOOD_NEXT = "meridian_humanoid_test:wood_next";
     /** 要一条金经：真炁档必开。 */
     private static final String METAL = "meridian_humanoid_test:metal_volume";
+    /** 不要经脉。 */
+    private static final String PLAIN = "meridian_humanoid_test:plain_volume";
 
     @GameTest
     public void volumeNeedingAClosedMeridianIsSkippedWithItsFollowUp(GameTestHelper context) {
@@ -72,6 +75,33 @@ public final class HumanoidClosedMeridianGameTest {
             }
         }
         context.succeed();
+    }
+
+    @GameTest
+    public void poolRejectsVolumesThatNeedAnOpenMeridian(GameTestHelper context) {
+        // 出生卷池的卷抽中就整卷必学：要开经脉的卷放进去，入门、进阶两个位置都要在开服核对时报错，并点出是哪一卷哪一式。
+        var registry = TechniqueFabric.service().registry();
+        var shipped = HumanoidBrain.config().volumePool();
+        context.assertFalse(shipped.books().isEmpty(), "随包的卷池是空的，这条测试没有核到东西");
+        BirthVolumes.validate(shipped, registry);
+        BirthVolumes.validate(pool(PLAIN, Optional.empty()), registry);
+        for (var pool : List.of(pool(METAL, Optional.empty()), pool(PLAIN, Optional.of(METAL)))) {
+            try {
+                BirthVolumes.validate(pool, registry);
+            } catch (IllegalArgumentException refused) {
+                context.assertTrue(refused.getMessage().contains(METAL + " 的 meridian_humanoid_test:metal_jab"),
+                        "报错没点出是哪一卷哪一式：" + refused.getMessage());
+                continue;
+            }
+            context.fail("要开经脉的卷放进卷池，开服核对没有报错：" + pool.books());
+        }
+        context.succeed();
+    }
+
+    private static VolumePool pool(String upper, Optional<String> middle) {
+        var book = new VolumePool.Book("meridian_humanoid_test:channel_book",
+                HumanoidSpecies.VINDICATOR.entityId(), 1, List.of(upper), middle);
+        return new VolumePool(1, 1, 1, List.of(book));
     }
 
     private static Mob spawn(GameTestHelper context) {

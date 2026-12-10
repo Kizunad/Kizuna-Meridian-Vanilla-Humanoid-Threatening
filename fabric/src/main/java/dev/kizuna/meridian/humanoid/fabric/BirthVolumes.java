@@ -79,12 +79,25 @@ public record BirthVolumes(HumanoidTier tier, List<String> volumes, Equipment eq
                 if (entry.getPrerequisiteVolumeIdsCount() != 0) {
                     throw new IllegalArgumentException("入门卷有前置：" + upper);
                 }
+                requireNoOpening(registry, entry);
                 book.middle().ifPresent(id -> {
                     var middle = volume(registry, book.id(), id);
                     if (!List.of(upper).containsAll(middle.getPrerequisiteVolumeIdsList())) {
                         throw new IllegalArgumentException("进阶卷不能接在入门卷后：" + id);
                     }
+                    requireNoOpening(registry, middle);
                 });
+            }
+        }
+    }
+
+    private static void requireNoOpening(TechniqueRegistry registry, TechniqueVolume volume) {
+        // 抽中的外卷整卷必学、学不了就抛，而出生开哪几条经是随机的：要开经脉的式放进卷池，只有游戏中途抽到才会出事，开服就拦下。
+        // 这样的卷写进学卷表，那边学不了会跳过。
+        for (var reference : volume.getTechniquesList()) {
+            if (registry.find(reference).orElseThrow().getLearnRequiresOpenMeridians()) {
+                throw new IllegalArgumentException("卷池里的卷不能有要开经脉才能学的式，这样的卷请写进学卷表："
+                        + volume.getId() + " 的 " + reference.getId());
             }
         }
     }

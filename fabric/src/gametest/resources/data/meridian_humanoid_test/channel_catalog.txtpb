@@ -1,4 +1,4 @@
-# 生人分卷「经脉不够就跳过」的测试目录：木经生人从不开，金经真炁档全开。
+# 生人分卷「经脉不够就跳过」的测试目录：木经生人从不开，金经真炁档全开；平常卷不要经脉，给卷池核对当入门卷。
 schema_version: 1
 namespace: "meridian_humanoid_test"
 binding_template_groups: "human:humanoid"
@@ -36,6 +36,14 @@ volumes {
   display_name: "金经卷"
   scroll_item: false
   techniques { id: "meridian_humanoid_test:metal_jab" version: 1 }
+}
+
+volumes {
+  id: "meridian_humanoid_test:plain_volume"
+  book_id: "meridian_humanoid_test:channel_book"
+  display_name: "平常卷"
+  scroll_item: false
+  techniques { id: "meridian_humanoid_test:plain_jab" version: 1 }
 }
 
 definitions {
@@ -169,6 +177,49 @@ definitions {
       knockback_when_blocked: false
       last_strike: true
       dedup_group: "metal_jab"
+    }
+  }
+}
+
+definitions {
+  id: "meridian_humanoid_test:plain_jab"
+  version: 1
+  ai_hints {
+    minimum_distance { value: 0 unit: METER }
+    maximum_distance { value: 2.5 unit: METER }
+    maximum_hp_ratio { value: 1 unit: RATIO }
+    minimum_qi_ratio { value: 0 unit: RATIO }
+    category_weight { value: 1 unit: RATIO }
+  }
+  category: ATTACK
+  minimum_realm: WANDERING_QI
+  slots { id: "arm_muscles" module: TISSUE tags: "human:arm_muscle" minimum_count: 1 maximum_count: 6 }
+  cost {
+    work {
+      slot_id: "arm_muscles" force { value: 0 unit: NEWTON }
+      power { value: 50 unit: WATT } duration { value: 0.2 unit: SECOND }
+    }
+  }
+  phases { warmup_millis: 300 active_millis: 0 recovery_millis: 300 interruptible_by_damage: true }
+  cooldown_millis: 1000
+  presentation { display_name: "平常一拳" description: "测试用。" }
+  effects {
+    at_millis: 300
+    limb_strike {
+      shape: SINGLE_TARGET
+      facing: STRIKE_FORWARD
+      distance { value: 2.5 unit: METER }
+      angle { value: 60 unit: DEGREE }
+      multiplier { value: 1 unit: RATIO }
+      maximum_targets: 1
+      cast_target_limit: 1
+      arm: BOTH_ARMS
+      damage_type_id: "meridian_humanoid_test:palm_lift"
+      knockback { value: 0.3 unit: RATIO }
+      knockback_kind: PUSH
+      knockback_when_blocked: false
+      last_strike: true
+      dedup_group: "plain_jab"
     }
   }
 }
