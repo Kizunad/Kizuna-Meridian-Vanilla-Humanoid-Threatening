@@ -107,6 +107,8 @@ public final class HumanoidTechniqueGameTest {
     private static final int SHIELD_READY_TICKS = 6;
     private static final int KNOCK_HIT_TICKS = 25;
     private static final int EXHAUSTION_RETREAT_WAIT_TICKS = 80;
+    /** 拉开距离以后等虚脱曲线走完；比 EXHAUSTION_MILLIS 折成的 tick 宽裕。 */
+    private static final int RECOVERY_WAIT_TICKS = 100;
     private static final int CLEAVE_HIT_TICKS = 32;
     private static final int FOLLOW_UP_TICKS = 64;
     /** 承接窗口打开以后最多这么多 tick 就该接上：比例行决策的间隔短得多。 */
@@ -125,7 +127,8 @@ public final class HumanoidTechniqueGameTest {
     private static final double TARGET_HEALTH = 1000;
     private static final double FAR_DISTANCE = 2.9;
     private static final double EXHAUSTED_RATIO = 0.6;
-    private static final long EXHAUSTION_MILLIS = 1000;
+    /** 虚脱窗口留足：撤退决策和拉开距离都落在窗口里，断言本身不靠它数刻。 */
+    private static final long EXHAUSTION_MILLIS = 3000;
     private static final double IMPULSE_SPEED = 4;
     private static final double IMPULSE_PER_TICK = IMPULSE_SPEED / 20;
     private static final double HIGH_TARGET_OFFSET = 4;
@@ -777,12 +780,10 @@ public final class HumanoidTechniqueGameTest {
         alignDecisionPhase(mob);
         mob.setNoAi(false /* aiDisabled */);
         double exhaustedRatio = HumanoidBrain.config().assessment().retreat().armStrengthRatio();
-        context.runAfterDelay(DECISION_TICKS, () -> {
-            double armRatio = HumanoidFighters.condition(body(mob)).armStrengthRatio();
-            context.assertTrue(armRatio < exhaustedRatio, "双臂曲线未降低有效力量：" + armRatio);
-            awaitExhaustionRetreat(context, mob, target, initialDistance, exhaustedRatio,
-                    EXHAUSTION_RETREAT_WAIT_TICKS);
-        });
+        double boundRatio = HumanoidFighters.condition(body(mob)).armStrengthRatio();
+        context.assertTrue(boundRatio < exhaustedRatio, "双臂曲线未降低有效力量：" + boundRatio);
+        context.runAfterDelay(1, () -> awaitExhaustionRetreat(context, mob, target, initialDistance, exhaustedRatio,
+                EXHAUSTION_RETREAT_WAIT_TICKS));
     }
 
     private static void alignDecisionPhase(Mob mob) {
@@ -793,21 +794,21 @@ public final class HumanoidTechniqueGameTest {
 
     private static void awaitExhaustionRetreat(GameTestHelper context, Vindicator mob, LivingEntity target,
                                                double initialDistance, double exhaustedRatio, int remainingTicks) {
-        // 等撤退决策真正执行出一段移动再判定，不假设拉开距离要用几个 tick。
+        // 按状态等：撤退决策一出现就在虚脱里查近战和功法，不等拉开距离；拉开要几个 tick 与虚脱还剩多久无关。
         boolean evasion = HumanoidBrain.decisions(mob.getUUID()).stream()
                 .anyMatch(logged -> logged.decision().action() == Decision.Action.RETREAT
                         || logged.decision().action() == Decision.Action.KITE);
-        if (evasion && mob.distanceTo(target) > initialDistance + 1) {
+        if (evasion) {
             double armRatio = HumanoidFighters.condition(body(mob)).armStrengthRatio();
             context.assertTrue(armRatio < exhaustedRatio, "撤退决策出现时能力已恢复：" + armRatio);
             context.assertTrue(HumanoidBrain.blocksMelee(mob) && !mob.doHurtTarget(context.getLevel(), target),
                     "虚脱期间仍可近战");
             context.assertTrue(!progress(mob).hasActiveCast(), "虚脱期间仍开始功法");
-            context.runAfterDelay(KNOCK_HIT_TICKS, () -> finishExhaustion(context, mob, exhaustedRatio));
+            awaitRetreatDistance(context, mob, target, initialDistance, exhaustedRatio, remainingTicks);
             return;
         }
         if (remainingTicks == 0) {
-            context.fail("虚脱后没有实际拉开距离；target=" + mob.getTarget() + "; pos=" + mob.position()
+            context.fail("虚脱期间没有撤退决策；target=" + mob.getTarget() + "; pos=" + mob.position()
                     + "; decisions=" + HumanoidBrain.decisions(mob.getUUID()));
             return;
         }
@@ -815,13 +816,37 @@ public final class HumanoidTechniqueGameTest {
                 exhaustedRatio, remainingTicks - 1));
     }
 
-    private static void finishExhaustion(GameTestHelper context, Vindicator mob, double exhaustedRatio) {
-        // 曲线结束后能力恢复，随后清理实体身体会话。
+    private static void awaitRetreatDistance(GameTestHelper context, Vindicator mob, LivingEntity target,
+                                             double initialDistance, double exhaustedRatio, int remainingTicks) {
+        // 撤退决策要真走出一段，不只是记在决策日志里。
+        if (mob.distanceTo(target) > initialDistance + 1) {
+            awaitRecovery(context, mob, exhaustedRatio, RECOVERY_WAIT_TICKS);
+            return;
+        }
+        if (remainingTicks == 0) {
+            context.fail("虚脱后没有实际拉开距离；target=" + mob.getTarget() + "; pos=" + mob.position()
+                    + "; decisions=" + HumanoidBrain.decisions(mob.getUUID()));
+            return;
+        }
+        context.runAfterDelay(1, () -> awaitRetreatDistance(context, mob, target, initialDistance,
+                exhaustedRatio, remainingTicks - 1));
+    }
+
+    private static void awaitRecovery(GameTestHelper context, Vindicator mob, double exhaustedRatio,
+                                      int remainingTicks) {
+        // 等曲线走完、力量比回到撤退线以上，随后清理实体身体会话。
         double armRatio = HumanoidFighters.condition(body(mob)).armStrengthRatio();
-        context.assertTrue(armRatio >= exhaustedRatio, "能力曲线结束后仍判为虚脱：" + armRatio);
-        mob.setNoAi(true /* aiDisabled */);
-        HumanoidTechniqueHost.removed(mob);
-        context.succeed();
+        if (armRatio >= exhaustedRatio) {
+            mob.setNoAi(true /* aiDisabled */);
+            HumanoidTechniqueHost.removed(mob);
+            context.succeed();
+            return;
+        }
+        if (remainingTicks == 0) {
+            context.fail("能力曲线结束后仍判为虚脱：" + armRatio);
+            return;
+        }
+        context.runAfterDelay(1, () -> awaitRecovery(context, mob, exhaustedRatio, remainingTicks - 1));
     }
 
     @GameTest(maxTicks = TEST_TIMEOUT, environment = TECHNIQUE_BATCH)

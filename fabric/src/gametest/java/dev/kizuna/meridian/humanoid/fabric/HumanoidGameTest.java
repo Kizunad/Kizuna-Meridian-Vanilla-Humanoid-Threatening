@@ -592,7 +592,8 @@ public final class HumanoidGameTest {
         Villager traveller = (Villager) context.spawn(EntityTypes.VILLAGER, SECOND_SPAWN_X, SPAWN_Y, SPAWN_Z);
         disableAi(unloaded);
         disableAi(traveller);
-        context.runAfterDelay(1, () -> {
+        // 结清游标要往回拨 UNSETTLED_MILLIS：新测试世界的身体时钟从 0 起走，先等它走过这么远，游标才不成负数。
+        whenClockPast(context, UNSETTLED_MILLIS, () -> {
             // 绑定和卸载、传送在同一 tick 里：中间没有别的读取先把身体结清，寿尽只能发生在被测的那次结清里。
             HumanoidBodyState unloadedBody = bindVillagerBody(unloaded, HumanoidVariant.TRUE_QI,
                     HumanoidGameTest::dyingSoon);
@@ -622,6 +623,17 @@ public final class HumanoidGameTest {
             context.assertTrue(travellerLoss > 0, "传送时身体没有寿尽释放，测不出结清丢失");
             context.assertTrue(travellerReleased > 0, "跨维时结清的损耗没有进释放账本：损耗 " + travellerLoss);
             context.succeed();
+        });
+    }
+
+    private static void whenClockPast(GameTestHelper context, long millis, Runnable action) {
+        // 至少隔一个 tick，再按身体时钟的状态等，不数刻。
+        context.runAfterDelay(1, () -> {
+            if (HumanoidFabric.now().getElapsedMillis() >= millis) {
+                action.run();
+            } else {
+                whenClockPast(context, millis, action);
+            }
         });
     }
 

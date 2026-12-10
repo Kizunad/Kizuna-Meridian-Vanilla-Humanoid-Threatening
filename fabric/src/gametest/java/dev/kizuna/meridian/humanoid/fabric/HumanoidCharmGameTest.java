@@ -71,6 +71,7 @@ public final class HumanoidCharmGameTest {
     /** 受控玩家落水的那一格，以及要去的方向（水外几格）。 */
     private static final BlockPos POOL = new BlockPos(4, 1, 2);
     private static final double SHORE_OFFSET = 6;
+    private static final int UNLOADED = 8192;
 
     @GameTest(maxTicks = TIMEOUT)
     public void controlledPlayerSwimsUpInWater(GameTestHelper context) {
@@ -296,6 +297,33 @@ public final class HumanoidCharmGameTest {
             cleanup(subject, caster);
             context.succeed();
         });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void unreachableSubjectDropsOpponentWhenCharmEnds(GameTestHelper context) {
+        // 受控者落进实体分区不可访问处时会话结束，分区回来后不能接着追会话里的对手。
+        Vindicator subject = subject(context, HumanoidTier.MORTAL);
+        Witch caster = caster(context);
+        Mob target = target(context);
+        long tick = context.getLevel().getServer().overworld().getGameTime();
+        var session = CharmSession.newBuilder()
+                .setSessionId(UUID.randomUUID().toString())
+                .setSubjectUuid(subject.getStringUUID())
+                .setCasterUuid(caster.getStringUUID())
+                .setOpponentUuid(target.getStringUUID())
+                .setStartedTick(tick)
+                .setEndsTick(tick + SESSION_TICKS)
+                .build();
+        exchange(context, CharmCommand.Action.START, session, CharmEndReason.CHARM_END_UNSPECIFIED);
+        context.assertTrue(subject.getTarget() == target, "会话开始没有指向对手");
+        subject.setPos(subject.getX() + UNLOADED, subject.getY(), subject.getZ());
+        context.assertTrue(!subject.isRemoved() && context.getLevel().getEntity(subject.getUUID()) == null,
+                "受控者没有落进不可访问的实体分区");
+        exchange(context, CharmCommand.Action.END, session, CharmEndReason.EFFECT_REMOVED);
+        context.assertTrue(!HumanoidCharmController.controlled(subject), "会话没有结束");
+        context.assertTrue(subject.getTarget() == null, "不可访问的受控者结束后仍指着旧对手");
+        cleanup(subject, caster, target);
+        context.succeed();
     }
 
     private static void exchange(GameTestHelper context, CharmCommand.Action action,

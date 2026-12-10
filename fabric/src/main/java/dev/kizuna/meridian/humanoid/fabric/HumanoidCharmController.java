@@ -41,6 +41,9 @@ public final class HumanoidCharmController implements CharmController {
     private static final Map<UUID, CharmSession> sessions = new HashMap<>();
     private static final Map<UUID, CharmSession> starts = new HashMap<>();
     private static final Map<String, Long> ended = new HashMap<>();
+    // 受控者本体的引用，只在服务器主线程读写。受控者落进实体分区不可访问处时按 UUID 找不到它，
+    // 结束会话照样要放下它的旧对手；不然分区回来后它接着追。
+    private static final Map<UUID, LivingEntity> subjects = new HashMap<>();
     private static PlayerControlHost players;
 
     static void initialize() {
@@ -59,6 +62,7 @@ public final class HumanoidCharmController implements CharmController {
             sessions.clear();
             starts.clear();
             ended.clear();
+            subjects.clear();
             players = null;
         });
     }
@@ -138,6 +142,7 @@ public final class HumanoidCharmController implements CharmController {
             return false;
         }
         sessions.put(subjectId, session);
+        subjects.put(subjectId, subject);
         if (previous == null) {
             starts.put(subjectId, session);
             truce(subject, HumanoidFabric.findEntity(UUID.fromString(session.getCasterUuid())));
@@ -203,13 +208,17 @@ public final class HumanoidCharmController implements CharmController {
 
     private static void finish(CharmCommand command, UUID subjectId) {
         // 玩家宿主确认后撤本地控制，失败时保留会话供同一 END 重试。
-        LivingEntity subject = HumanoidFabric.findEntity(subjectId);
+        LivingEntity subject = subjects.get(subjectId);
+        if (subject == null || subject.isRemoved()) {
+            subject = HumanoidFabric.findEntity(subjectId);
+        }
         if (subject instanceof ServerPlayer player) {
             sendPlayer(command);
             HumanoidPlayerPath.clear(player);
         }
         sessions.remove(subjectId);
         starts.remove(subjectId);
+        subjects.remove(subjectId);
         HumanoidBrain.releaseControl(subjectId);
         TechniqueFabric.service().cancelOnUnload(subjectId);
         if (subject instanceof Mob mob) {
