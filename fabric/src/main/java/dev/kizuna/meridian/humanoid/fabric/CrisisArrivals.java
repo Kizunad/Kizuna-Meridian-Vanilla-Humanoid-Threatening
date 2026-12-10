@@ -198,8 +198,8 @@ final class CrisisArrivals {
         return mob -> HumanoidSpeciesBirths.birth(mob, member.tier());
     }
 
-    private static void teach(Mob leader, CrisisParty.Member member, Optional<String> foeVolume,
-                              List<String> remembered) {
+    static void teach(Mob leader, CrisisParty.Member member, Optional<String> foeVolume,
+                      List<String> remembered) {
         // 精锐头目会本物种真炁档学卷表里写着的每一卷（稀有卷在内）；记仇的人再会它记着的卷（连同多学的那一卷）；
         // 仇家最后一拨的头目再会 foe_volume。前置卷都排在前面先学；记着的卷后来没装了就跳过。
         // 学完按头目的档位定起始等级。
@@ -214,7 +214,8 @@ final class CrisisArrivals {
         var ordered = new LinkedHashSet<String>();
         volumes.forEach(volume -> ordered.addAll(withPrerequisites(volume,
                 id -> registry.findVolume(id).orElseThrow().getPrerequisiteVolumeIdsList())));
-        ordered.forEach(volume -> service.learn(leader.getUUID(), volume));
+        // 出生没开够经脉的卷跳过，不让异常冒到服务器 tick。
+        ordered.forEach(volume -> HumanoidTechniqueHost.learnIfAble(service, leader, member.species(), volume));
         HumanoidPracticeLevels.start(leader, member.tier());
     }
 

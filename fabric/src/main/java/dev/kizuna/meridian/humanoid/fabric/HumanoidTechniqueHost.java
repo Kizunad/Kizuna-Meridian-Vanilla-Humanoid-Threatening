@@ -33,16 +33,24 @@ import dev.kizuna.meridian.technique.server.TechniqueRecoveryHost;
 import dev.kizuna.meridian.technique.server.TechniqueService;
 import dev.kizuna.meridian.vanilla.fabric.VanillaDamageFabric;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.LivingEntity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** 类人生物的可信功法入口，活动、知识和冷却均随原身体保存。 */
 public final class HumanoidTechniqueHost implements TechniqueHostEntrypoint {
+    private static final Logger LOGGER = LoggerFactory.getLogger("meridian_humanoid/volumes");
     private static final Map<UUID, Session> sessions = new HashMap<>();
+    /** 已经记过「学不了」的（生人类型、卷、原因），同一组合不重复刷日志；只在服务线程用，停服清空。 */
+    private static final Set<List<String>> DENIED_VOLUMES = new HashSet<>();
     /** 进程内 inspect 用的固定请求：只表示「查询」，实体由参数给出，请求号不经协议回显。 */
     private static final TechniqueHostRequest LOCAL_INSPECT = TechniqueHostRequest.newBuilder()
             .setRequestId("humanoid_local_inspect")
@@ -327,7 +335,7 @@ public final class HumanoidTechniqueHost implements TechniqueHostEntrypoint {
         var registry = service.registry();
         for (String volume : HumanoidBrain.config().volumes().volumes(entityId, tier, entity.getUUID(),
                 id -> registry.findVolume(id).orElseThrow().getPrerequisiteVolumeIdsList())) {
-            service.learn(entity.getUUID(), volume);
+            learnIfAble(service, entity, entityId, volume);
         }
         var grant = ((HumanoidEntityAccess) entity).meridian$birthVolumes();
         if (grant != null) {
@@ -336,6 +344,18 @@ public final class HumanoidTechniqueHost implements TechniqueHostEntrypoint {
             }
         }
         HumanoidPracticeLevels.start(entity, tier);
+    }
+
+    static void learnIfAble(TechniqueService service, LivingEntity entity, String entityId, String volume) {
+        // 出生开的经脉是随机的，要学的卷可能要它没开的经脉（木经从不开）或更高的境界：学不了就当没这一卷，
+        // 后续卷缺了前置也一样不学。按表分卷和危机头目配卷都走这里。同一种生人、同一卷、同一个原因只记一次；别的错仍照常抛出。
+        try {
+            service.learn(entity.getUUID(), volume);
+        } catch (TechniqueService.LearningDeniedException | TechniqueService.PrerequisiteVolumeException denied) {
+            if (DENIED_VOLUMES.add(List.of(entityId, volume, denied.getMessage()))) {
+                LOGGER.warn("生人 {} 学不了要配给它的卷 {}，已跳过：{}", entityId, volume, denied.getMessage());
+            }
+        }
     }
 
     static boolean knowsRole(LivingEntity entity, AiRole role) {
@@ -492,6 +512,7 @@ public final class HumanoidTechniqueHost implements TechniqueHostEntrypoint {
     static void clear() {
         // 功法服务已在停服前取消全部施放，此处只释放实体引用。
         sessions.clear();
+        DENIED_VOLUMES.clear();
         HumanoidBrain.clear();
     }
 
