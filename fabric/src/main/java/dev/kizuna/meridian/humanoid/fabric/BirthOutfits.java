@@ -48,9 +48,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>有名字的和赴约来客（剧情、重要人物）不随机，等人物卡配固定的一套；带 {@link BirthOutfit#TAG_PREFIX} 标签的照标签穿。</p>
  *
- * <p>GameTest 里默认不穿，见 {@link BirthOutfit#GAMETEST_OPT_IN}。</p>
+ * <p>GameTest 里默认不随机穿，见 {@link BirthOutfit#GAMETEST_OPT_IN}；剧情人物的固定一套走 {@link #dressAs}，测试里照穿。</p>
  */
-final class BirthOutfits {
+public final class BirthOutfits {
     private static final Logger LOGGER = LoggerFactory.getLogger("meridian_humanoid/outfit");
     private static final String DIRECTORY = "meridian_humanoid/outfit";
     private static final String JSON_SUFFIX = ".json";
@@ -61,6 +61,8 @@ final class BirthOutfits {
     /** Fabric 的 GameTest 服务端（{@code -Dfabric-api.gametest}）和客户端测试（{@code -Dfabric.client.gametest}）。 */
     private static final boolean GAMETEST = System.getProperty("fabric-api.gametest") != null
             || System.getProperty("fabric.client.gametest") != null;
+    /** {@link #dressAs} 穿过一次就记上，随实体存档；同一实体以后再调不补发。故意不以 {@link BirthOutfit#TAG_PREFIX} 开头。 */
+    public static final String DRESSED_AS = "meridian_humanoid.dressed_as";
     private static final DynamicCommandExceptionType UNKNOWN_OUTFIT =
             new DynamicCommandExceptionType(id -> Component.literal("没有这个身份：" + id));
 
@@ -180,6 +182,31 @@ final class BirthOutfits {
             outfit = table.resolve(subject);
         }
         outfit.ifPresent(chosen -> wear(mob, chosen));
+    }
+
+    /**
+     * 公共入口：剧情、江湖人物照身份 {@code outfit} 穿固定的一套（身份表里该身份只写一种样子、{@code match} 留空）。
+     * 可以反复调：只往空槽里穿，穿过一次就在实体上记 {@link #DRESSED_AS}，之后再调什么都不做，盔甲打坏、被扒了也不补；
+     * 重新到场的是新实体，会再穿一次。同时把身份标签换成这一个，{@code /meridian humanoid outfit} 重穿时还认它。
+     * 幼体不穿；身份表里没有这个身份也什么都不做（别的人物没配盔甲是常态）。
+     *
+     * @return 这次真穿了（或认了身份）返回 true
+     */
+    public static boolean dressAs(Mob mob, String outfit) {
+        if (mob.isBaby() || mob.entityTags().contains(DRESSED_AS)) {
+            return false;
+        }
+        var chosen = table.find(outfit);
+        if (chosen.isEmpty()) {
+            return false;
+        }
+        List.copyOf(mob.entityTags()).stream()
+                .filter(tag -> tag.startsWith(BirthOutfit.TAG_PREFIX))
+                .forEach(mob::removeTag);
+        mob.addTag(BirthOutfit.TAG_PREFIX + outfit);
+        wear(mob, chosen.get());
+        mob.addTag(DRESSED_AS);
+        return true;
     }
 
     /** 有名有姓的人（剧情、来客、命名过的）照人物卡配，不随机。 */

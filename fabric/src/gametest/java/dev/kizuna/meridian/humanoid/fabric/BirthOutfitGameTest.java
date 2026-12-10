@@ -46,6 +46,7 @@ public final class BirthOutfitGameTest {
     private static final double DROP_RADIUS = 1.5;
     private static final String SURE_DROP = BirthOutfit.TAG_PREFIX + "test_sure_drop";
     private static final String NO_DROP = BirthOutfit.TAG_PREFIX + "test_no_drop";
+    private static final String FIXED = "test_fixed";
     private static final String BARE = BirthOutfit.TAG_PREFIX + "test_bare";
     private static final Set<String> CHEST_COVER = Set.of("chest", "abdomen", "left_upper_arm", "right_upper_arm");
     private static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
@@ -205,6 +206,40 @@ public final class BirthOutfitGameTest {
         var again = reload(context, loaded);
         context.assertTrue(worn(again) == 0, "脱掉以后读档又补发了");
         again.discard();
+        context.succeed();
+    }
+
+    @GameTest
+    public void dressAsFillsEmptySlotsOnceAndAgainOnlyForANewBody(GameTestHelper context) {
+        // 剧情人物照身份穿固定一套：测试里不用打开关；已有的槽不动；穿过就记号，脱了、读档都不补；同 UUID 的新实体再穿一次。
+        var martial = new Identity("villager_martial", EntityTypes.VILLAGER, HumanoidTier.TRUE_QI, null, false);
+        var id = new UUID(47, 0);
+        var mob = create(context, martial, id);
+        mob.removeTag(BirthOutfit.GAMETEST_OPT_IN);
+        mob.setCustomName(Component.literal("镖头"));
+        mob.addTag(SURE_DROP);
+        mob.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.GOLDEN_HELMET));
+        context.assertFalse(BirthOutfits.dressAs(mob, "no_such_outfit"), "没有的身份也算穿了");
+        context.assertTrue(worn(mob) == 1 && !mob.entityTags().contains(BirthOutfits.DRESSED_AS),
+                "没有的身份动了装备或记了号");
+        context.assertTrue(BirthOutfits.dressAs(mob, FIXED), "固定一套没穿");
+        context.assertTrue(mob.getItemBySlot(EquipmentSlot.HEAD).is(Items.GOLDEN_HELMET), "已有的头盔被换掉了");
+        context.assertTrue(mob.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE)
+                && mob.getItemBySlot(EquipmentSlot.FEET).is(Items.LEATHER_BOOTS)
+                && mob.getItemBySlot(EquipmentSlot.LEGS).isEmpty(), "空槽没照表穿");
+        context.assertTrue(mob.getDropChances().byEquipment(EquipmentSlot.CHEST) == 0F, "掉落几率没照表");
+        context.assertTrue(mob.entityTags().contains(BirthOutfit.TAG_PREFIX + FIXED)
+                && !mob.entityTags().contains(SURE_DROP), "身份标签没换成这一个");
+        mob.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
+        context.assertFalse(BirthOutfits.dressAs(mob, FIXED), "穿过的人又穿了一次");
+        var loaded = reload(context, mob);
+        context.assertFalse(BirthOutfits.dressAs(loaded, FIXED), "读档后又补发了");
+        context.assertTrue(loaded.getItemBySlot(EquipmentSlot.CHEST).isEmpty(), "读档后胸甲回来了");
+        loaded.discard();
+        var returned = create(context, martial, id);
+        returned.removeTag(BirthOutfit.GAMETEST_OPT_IN);
+        context.assertTrue(BirthOutfits.dressAs(returned, FIXED)
+                && returned.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE), "重新到场的新实体没穿");
         context.succeed();
     }
 
