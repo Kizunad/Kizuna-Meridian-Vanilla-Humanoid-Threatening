@@ -6,6 +6,7 @@ import dev.kizuna.meridian.humanoid.server.HumanoidTier;
 import dev.kizuna.meridian.humanoid.server.VolumePool;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HandSide;
+import dev.kizuna.meridian.technique.server.TechniqueService;
 import dev.kizuna.meridian.technique.server.TechniqueState;
 import java.util.List;
 import java.util.Optional;
@@ -65,7 +66,8 @@ public final class BirthVolumeGameTest {
             var nativeVolumes = HumanoidBrain.config().volumes().volumes(species.entityId(), tier, id,
                     volume -> registry.findVolume(volume).orElseThrow().getPrerequisiteVolumeIdsList());
             for (var volume : nativeVolumes) {
-                context.assertTrue(knows(mob, volume), "缺本系卷：" + volume);
+                // 出生开哪几条经是随机的，要没开的经脉才能学的卷按规矩跳过；除此以外一卷都不能少。
+                context.assertTrue(knows(mob, volume) || cannotLearn(mob, volume), "缺本系卷：" + volume);
             }
             var side = mob.getMainArm() == HumanoidArm.LEFT ? HandSide.LEFT : HandSide.RIGHT;
             var available = pool.books().stream().filter(book -> !book.nativeSpecies().equals(species.entityId()))
@@ -219,6 +221,16 @@ public final class BirthVolumeGameTest {
     private static void place(GameTestHelper context, Mob mob) {
         var position = Vec3.atBottomCenterOf(context.absolutePos(BlockPos.ZERO));
         mob.setPos(position);
+    }
+
+    private static boolean cannotLearn(Mob mob, String volume) {
+        // 当场再学一次，被拒才算学不了；学得会说明出生时漏了。
+        try {
+            TechniqueFabric.service().learn(mob.getUUID(), volume);
+            return false;
+        } catch (TechniqueService.LearningDeniedException | TechniqueService.PrerequisiteVolumeException denied) {
+            return true;
+        }
     }
 
     private static boolean knows(Mob mob, String volume) {
