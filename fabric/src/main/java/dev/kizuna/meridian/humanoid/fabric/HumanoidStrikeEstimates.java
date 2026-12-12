@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.fabric;
 import dev.kizuna.meridian.core.Anatomy;
 import dev.kizuna.meridian.core.BodySnapshot;
 import dev.kizuna.meridian.humanoid.server.Encounter.Incoming;
+import dev.kizuna.meridian.humanoid.server.Encounter.Opening;
 import dev.kizuna.meridian.humanoid.server.StrikeGeometry;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.HealthTarget;
@@ -92,14 +93,26 @@ final class HumanoidStrikeEstimates {
         }
         var next = next(forecast);
         if (next.isEmpty()) {
-            return Optional.of(new Incoming(Long.MAX_VALUE, forecast.millisUntilWarmupEnd(), 0, traits));
+            return Optional.of(new Incoming(Long.MAX_VALUE, forecast.millisUntilWarmupEnd(), 0, traits,
+                    opening(forecast)));
         }
         var window = next.get();
         if (covers(self, opponent.entity(), forecast.active(), window.strike())) {
             traits.add(Incoming.Trait.COVERS);
         }
         double ratio = doseRatio(self, selfBody, opponent, forecast.active(), window.strike());
-        return Optional.of(new Incoming(window.millisUntilHit(), forecast.millisUntilWarmupEnd(), ratio, traits));
+        return Optional.of(new Incoming(window.millisUntilHit(), forecast.millisUntilWarmupEnd(), ratio, traits,
+                opening(forecast)));
+    }
+
+    private static Opening opening(TechniqueForecasts.CastForecast forecast) {
+        // 功法库的窗口换成战术层自己的空当。
+        var opening = forecast.opening();
+        return switch (opening.window()) {
+            case WINDUP -> new Opening(Opening.Window.WINDUP, opening.remainingMillis());
+            case RECOVERY -> new Opening(Opening.Window.RECOVERY, opening.remainingMillis());
+            case NONE -> Opening.NONE;
+        };
     }
 
     private static Optional<TechniqueForecasts.StrikeWindow> next(TechniqueForecasts.CastForecast forecast) {

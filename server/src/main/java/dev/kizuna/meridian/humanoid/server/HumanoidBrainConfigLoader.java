@@ -28,6 +28,8 @@ public final class HumanoidBrainConfigLoader {
     private static final String ARMORED_CHEST_ARMOR = "armored_chest_armor";
     private static final String STRIKE_START_DISTANCE = "strike_start_distance";
     private static final String KICK_START_DISTANCE = "kick_start_distance";
+    private static final String AIM_LOW_CHANCE = "aim_low_chance";
+    private static final String AIM_HIGH_CHANCE = "aim_high_chance";
     private static final String RETURN_UNPRESSED_SECONDS = "return_unpressed_seconds";
     private static final String NOTICE_DISTANCE = "notice_distance";
     private static final String VILLAGER = "villager";
@@ -323,7 +325,7 @@ public final class HumanoidBrainConfigLoader {
         TOML.checkKeys(table, Set.of("reaction_window_millis", "interrupt_margin_millis", "absorb_own_hit_millis",
                 "absorb_dose_ratio", "dodge_margin_millis", "assault_stand_off", "failure_limit",
                 "failure_block_millis", CORNERED_STAND_DISTANCE, ARMORED_CHEST_ARMOR, STRIKE_START_DISTANCE,
-                KICK_START_DISTANCE, SPLASH_HEALTH_RATIO), "response.");
+                KICK_START_DISTANCE, SPLASH_HEALTH_RATIO, AIM_LOW_CHANCE, AIM_HIGH_CHANCE), "response.");
         var reaction = new TacticRules.Reaction(millis(table, "reaction_window_millis"),
                 millis(table, "interrupt_margin_millis"),
                 millis(table, "absorb_own_hit_millis"),
@@ -335,10 +337,13 @@ public final class HumanoidBrainConfigLoader {
         var weapons = new HumanoidBrainConfig.WeaponRules(
                 positive(defaulted(table, ARMORED_CHEST_ARMOR), ARMORED_CHEST_ARMOR, "response"),
                 ratio(defaulted(table, SPLASH_HEALTH_RATIO), SPLASH_HEALTH_RATIO, "response"));
+        var gaze = new HumanoidBrainConfig.GazeRules(
+                ratio(defaulted(table, AIM_LOW_CHANCE), AIM_LOW_CHANCE, "response"),
+                ratio(defaulted(table, AIM_HIGH_CHANCE), AIM_HIGH_CHANCE, "response"));
         return new HumanoidBrainConfig.ResponseRules(tactics,
                 positive(table, "assault_stand_off", "response"),
                 TOML.positiveInteger(table, "failure_limit", "response.failure_limit"),
-                millis(table, "failure_block_millis"), weapons);
+                millis(table, "failure_block_millis"), weapons, gaze);
     }
 
     private static TomlTable defaulted(TomlTable table, String key) {

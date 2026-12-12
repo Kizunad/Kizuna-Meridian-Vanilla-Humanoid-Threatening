@@ -20,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
 final class HumanoidMotion {
     private static final float LOOK_YAW_SPEED = 30;
     private static final float LOOK_PITCH_SPEED = 30;
+    private static final float AIM_PITCH_LIMIT = 90;
     private static final int PATH_REFRESH_TICKS = 10;
     /** 导航空闲（贴身、已到、无路）时两次寻路之间至少隔这么多 tick；原版近战目标是 4 到 10 tick。 */
     private static final int IDLE_REPATH_TICKS = 5;
@@ -104,7 +105,7 @@ final class HumanoidMotion {
     static void apply(Mob mob, HumanoidMind mind, Directive directive, Speeds speeds) {
         // 有对手时始终看着它；跟随与走点按节奏重算路径，原地时停下导航。
         Optional<LivingEntity> opponent = mind.opponent();
-        opponent.ifPresent(target -> mob.getLookControl().setLookAt(target, LOOK_YAW_SPEED, LOOK_PITCH_SPEED));
+        opponent.ifPresent(target -> look(mob, target));
         boolean refresh = pathDue(mob, mind);
         switch (directive.movement()) {
             case FOLLOW -> {
@@ -150,7 +151,7 @@ final class HumanoidMotion {
 
     static void followWarmup(Mob mob, HumanoidMind mind, double speed) {
         LivingEntity target = mind.opponent().orElseThrow();
-        mob.getLookControl().setLookAt(target, LOOK_YAW_SPEED, LOOK_PITCH_SPEED);
+        look(mob, target);
         var navigation = mob.getNavigation();
         var destination = target.blockPosition();
         // 对手穿身后要追当前格；普通跟随允许差一格到达，旧终点会把起手留在原地。
@@ -159,6 +160,18 @@ final class HumanoidMotion {
             pathed(mob, mind);
         }
         navigation.setSpeedModifier(speed);
+    }
+
+    private static void look(Mob mob, LivingEntity target) {
+        // 平时看对手的眼睛；正在出分高低落点的式时看这一式要打的那一点。
+        // 原版视线每 tick 从平视重新算起，俯仰一次最多转给定的度数，低头打腿要放开这个上限。
+        var aim = HumanoidGaze.aim(mob, target);
+        if (aim.isPresent()) {
+            Vec3 point = aim.get();
+            mob.getLookControl().setLookAt(point.x, point.y, point.z, LOOK_YAW_SPEED, AIM_PITCH_LIMIT);
+            return;
+        }
+        mob.getLookControl().setLookAt(target, LOOK_YAW_SPEED, LOOK_PITCH_SPEED);
     }
 
     private static void pathed(Mob mob, HumanoidMind mind) {

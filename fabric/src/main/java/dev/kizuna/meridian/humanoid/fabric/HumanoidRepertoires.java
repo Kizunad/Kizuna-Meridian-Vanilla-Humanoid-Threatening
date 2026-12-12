@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.fabric;
 import dev.kizuna.meridian.core.Anatomy;
 import dev.kizuna.meridian.core.BodySnapshot;
 import dev.kizuna.meridian.core.Realm;
+import dev.kizuna.meridian.humanoid.server.Encounter.Opening;
 import dev.kizuna.meridian.humanoid.server.Fighter.Means;
 import dev.kizuna.meridian.humanoid.server.Repertoire;
 import dev.kizuna.meridian.humanoid.server.StrikeGeometry;
@@ -32,6 +33,7 @@ import dev.kizuna.meridian.technique.server.TechniqueRegistry;
 import dev.kizuna.meridian.technique.server.TechniqueSelector;
 import dev.kizuna.meridian.technique.server.TechniqueService;
 import dev.kizuna.meridian.technique.server.TechniqueState;
+import dev.kizuna.meridian.technique.server.TechniqueTimings;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -59,6 +61,8 @@ final class HumanoidRepertoires {
     private static final double PEDDLER_RANGE_MARGIN = 0.5;
     private static final int SINGLE_OPPONENT_COUNT = 1;
     private static final long MILLIS_PER_TICK = 50;
+    /** 原版满弓的箭速。 */
+    private static final double FULL_DRAW_BLOCKS_PER_TICK = 3;
     private static final String PEDDLER_PREFIX = "meridian_peddler:";
     private static final String SNAP_KICK = PEDDLER_PREFIX + "snap_kick";
     private static final String PUSH_KICK = PEDDLER_PREFIX + "push_kick";
@@ -444,9 +448,37 @@ final class HumanoidRepertoires {
             long stagger = interruptible.flatMap(target -> first.weapon()
                     .map(weapon -> staggerMillis(source, entry, weapon, target))).orElse(0L);
             result.add(new Repertoire.Strike(entry.definition().getId(), first.millis(),
-                    startDistance(first, entry.weaponLength(source.mob())), stagger));
+                    startDistance(first, entry.weaponLength(source.mob())), stagger,
+                    timed(source.mob(), entry.definition(), first, opponent)));
         }
         return result;
+    }
+
+    private static Repertoire.Timed timed(Mob mob, TechniqueDefinition definition, FirstStrike first,
+                                          Optional<HumanoidOpponent> opponent) {
+        // 首击写了截击或加重才有；射出去的看射中那一刻，加上飞到对手身上的时间。
+        var kind = TechniqueTimings.firstTiming(definition).getKind();
+        Opening.Window window = switch (kind) {
+            case INTERCEPT -> Opening.Window.WINDUP;
+            case PUNISH -> Opening.Window.RECOVERY;
+            default -> Opening.Window.NONE;
+        };
+        if (window == Opening.Window.NONE || opponent.isEmpty()) {
+            return Repertoire.Timed.NONE;
+        }
+        double distance = HumanoidMotion.distance(mob, opponent.get().entity());
+        return new Repertoire.Timed(window, first.millis() + flightMillis(definition, first, distance));
+    }
+
+    private static long flightMillis(TechniqueDefinition definition, FirstStrike first, double distance) {
+        // 满弓初速乘这一式的倍率估飞行时间；不是射出去的就是 0。
+        return definition.getEffectsList().stream()
+                .filter(effect -> effect.hasLaunchProjectile() && effect.getAtMillis() == first.millis())
+                .mapToDouble(effect -> effect.getLaunchProjectile().getSpeedMultiplier().getValue())
+                .filter(multiplier -> multiplier > 0)
+                .mapToLong(multiplier -> Math.round(
+                        distance / (FULL_DRAW_BLOCKS_PER_TICK * multiplier) * MILLIS_PER_TICK))
+                .min().orElse(0);
     }
 
     private static double startDistance(FirstStrike first, double weaponLength) {

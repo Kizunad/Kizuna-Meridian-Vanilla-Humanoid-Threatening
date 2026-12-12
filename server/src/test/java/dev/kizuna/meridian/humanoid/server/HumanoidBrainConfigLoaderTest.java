@@ -173,6 +173,21 @@ public class HumanoidBrainConfigLoaderTest {
     }
 
     @Test
+    public void oldFileWithoutAimChancesRunsOnDefaultAndIsReported() {
+        // 旧导出文件没有低头、抬头的概率：按默认运行并列入缺键清单；合计超过 1 或为负拒绝。
+        String line = "aim_low_chance = 0.2";
+        String old = replace(line, "");
+        assertEquals(0.2, HumanoidBrainConfigLoader.parse(old).response().gaze().lowChance(), TOLERANCE);
+        assertEquals(List.of("response.aim_low_chance"), HumanoidBrainConfigLoader.missingDefaultKeys(old));
+        String custom = replace(line, "aim_low_chance = 0.5");
+        assertEquals(0.5, HumanoidBrainConfigLoader.parse(custom).response().gaze().lowChance(), TOLERANCE);
+        for (String bad : List.of("0.9", "-0.1")) {
+            assertThrows(bad, IllegalArgumentException.class,
+                    () -> HumanoidBrainConfigLoader.parse(replace(line, "aim_low_chance = " + bad)));
+        }
+    }
+
+    @Test
     public void oldFileWithoutKickStartDistanceRunsOnDefaultAndIsReported() {
         // 旧导出文件没有腿法起脚距离：按默认三格运行并列入缺键清单；写了就用写的值，零或负数拒绝。
         String line = "kick_start_distance = 3.0";

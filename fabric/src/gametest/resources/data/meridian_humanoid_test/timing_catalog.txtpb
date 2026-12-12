@@ -1,0 +1,303 @@
+# 时机与落点的 AI 测试目录：生人见对方起手用截击的式、见对方收势用加重的式，出分高低的式时自己平视、低头或抬头。
+# 权重都是 0，平常选式抽不到：出了就说明是按时机选的。
+schema_version: 1
+namespace: "meridian_humanoid_test"
+binding_template_groups: "human:humanoid"
+
+books {
+  id: "meridian_humanoid_test:timing_book"
+  display_name: "时机测试"
+  arm_rules {
+    ignore_held_items: true
+    require_grounded: false
+    base_damage { value: 1 unit: DAMAGE_POINT }
+  }
+}
+
+volumes {
+  id: "meridian_humanoid_test:slow_windup_volume"
+  book_id: "meridian_humanoid_test:timing_book"
+  display_name: "慢起手卷"
+  scroll_item: false
+  techniques { id: "meridian_humanoid_test:slow_windup" version: 1 }
+}
+
+volumes {
+  id: "meridian_humanoid_test:long_recovery_volume"
+  book_id: "meridian_humanoid_test:timing_book"
+  display_name: "长收势卷"
+  scroll_item: false
+  techniques { id: "meridian_humanoid_test:long_recovery" version: 1 }
+}
+
+volumes {
+  id: "meridian_humanoid_test:intercept_jab_volume"
+  book_id: "meridian_humanoid_test:timing_book"
+  display_name: "截击拳卷"
+  scroll_item: false
+  techniques { id: "meridian_humanoid_test:intercept_jab" version: 1 }
+}
+
+volumes {
+  id: "meridian_humanoid_test:punish_jab_volume"
+  book_id: "meridian_humanoid_test:timing_book"
+  display_name: "加重拳卷"
+  scroll_item: false
+  techniques { id: "meridian_humanoid_test:punish_jab" version: 1 }
+}
+
+volumes {
+  id: "meridian_humanoid_test:placed_jab_volume"
+  book_id: "meridian_humanoid_test:timing_book"
+  display_name: "分高低的拳卷"
+  scroll_item: false
+  techniques { id: "meridian_humanoid_test:placed_jab" version: 1 }
+}
+
+definitions {
+  id: "meridian_humanoid_test:slow_windup"
+  version: 1
+  ai_hints {
+    minimum_distance { value: 0 unit: METER }
+    maximum_distance { value: 3 unit: METER }
+    maximum_hp_ratio { value: 1 unit: RATIO }
+    minimum_qi_ratio { value: 0 unit: RATIO }
+    category_weight { value: 0 unit: RATIO }
+  }
+  category: ATTACK
+  minimum_realm: WANDERING_QI
+  slots { id: "arm_muscles" module: TISSUE tags: "human:arm_muscle" minimum_count: 1 maximum_count: 6 }
+  body_scaling {
+    slot_ids: "arm_muscles"
+    ability: STRENGTH
+    minimum { value: 0.5 unit: RATIO }
+    maximum { value: 2 unit: RATIO }
+  }
+  cost {
+    work {
+      slot_id: "arm_muscles" force { value: 0 unit: NEWTON }
+      power { value: 50 unit: WATT } duration { value: 0.1 unit: SECOND }
+    }
+  }
+  phases { warmup_millis: 2000 active_millis: 0 recovery_millis: 200 interruptible_by_damage: false }
+  cooldown_millis: 500
+  presentation { display_name: "慢起手" description: "测试用。" }
+  effects {
+    at_millis: 2000
+    limb_strike {
+      shape: SINGLE_TARGET
+      facing: STRIKE_FORWARD
+      distance { value: 3 unit: METER }
+      angle { value: 60 unit: DEGREE }
+      multiplier { value: 0.5 unit: RATIO }
+      maximum_targets: 1
+      cast_target_limit: 1
+      arm: BOTH_ARMS
+      damage_type_id: "meridian_humanoid_test:palm_lift"
+      knockback { value: 0.1 unit: RATIO }
+      knockback_kind: PUSH
+      knockback_when_blocked: false
+      last_strike: true
+      dedup_group: "slow_windup"
+    }
+  }
+}
+
+definitions {
+  id: "meridian_humanoid_test:long_recovery"
+  version: 1
+  ai_hints {
+    minimum_distance { value: 0 unit: METER }
+    maximum_distance { value: 3 unit: METER }
+    maximum_hp_ratio { value: 1 unit: RATIO }
+    minimum_qi_ratio { value: 0 unit: RATIO }
+    category_weight { value: 0 unit: RATIO }
+  }
+  category: ATTACK
+  minimum_realm: WANDERING_QI
+  slots { id: "arm_muscles" module: TISSUE tags: "human:arm_muscle" minimum_count: 1 maximum_count: 6 }
+  body_scaling {
+    slot_ids: "arm_muscles"
+    ability: STRENGTH
+    minimum { value: 0.5 unit: RATIO }
+    maximum { value: 2 unit: RATIO }
+  }
+  cost {
+    work {
+      slot_id: "arm_muscles" force { value: 0 unit: NEWTON }
+      power { value: 50 unit: WATT } duration { value: 0.1 unit: SECOND }
+    }
+  }
+  phases { warmup_millis: 100 active_millis: 0 recovery_millis: 2500 interruptible_by_damage: false }
+  cooldown_millis: 500
+  presentation { display_name: "长收势" description: "测试用。" }
+  effects {
+    at_millis: 100
+    limb_strike {
+      shape: SINGLE_TARGET
+      facing: STRIKE_FORWARD
+      distance { value: 3 unit: METER }
+      angle { value: 60 unit: DEGREE }
+      multiplier { value: 0.5 unit: RATIO }
+      maximum_targets: 1
+      cast_target_limit: 1
+      arm: BOTH_ARMS
+      damage_type_id: "meridian_humanoid_test:palm_lift"
+      knockback { value: 0.1 unit: RATIO }
+      knockback_kind: PUSH
+      knockback_when_blocked: false
+      last_strike: true
+      dedup_group: "long_recovery"
+    }
+  }
+}
+
+definitions {
+  id: "meridian_humanoid_test:intercept_jab"
+  version: 1
+  ai_hints {
+    minimum_distance { value: 0 unit: METER }
+    maximum_distance { value: 3 unit: METER }
+    maximum_hp_ratio { value: 1 unit: RATIO }
+    minimum_qi_ratio { value: 0 unit: RATIO }
+    category_weight { value: 0 unit: RATIO }
+  }
+  category: ATTACK
+  minimum_realm: WANDERING_QI
+  slots { id: "arm_muscles" module: TISSUE tags: "human:arm_muscle" minimum_count: 1 maximum_count: 6 }
+  body_scaling {
+    slot_ids: "arm_muscles"
+    ability: STRENGTH
+    minimum { value: 0.5 unit: RATIO }
+    maximum { value: 2 unit: RATIO }
+  }
+  cost {
+    work {
+      slot_id: "arm_muscles" force { value: 0 unit: NEWTON }
+      power { value: 50 unit: WATT } duration { value: 0.1 unit: SECOND }
+    }
+  }
+  phases { warmup_millis: 200 active_millis: 0 recovery_millis: 200 interruptible_by_damage: true }
+  cooldown_millis: 500
+  presentation { display_name: "截击拳" description: "测试用。" }
+  effects {
+    at_millis: 200
+    limb_strike {
+      shape: SINGLE_TARGET
+      facing: STRIKE_FORWARD
+      distance { value: 3 unit: METER }
+      angle { value: 60 unit: DEGREE }
+      multiplier { value: 0.5 unit: RATIO }
+      maximum_targets: 1
+      cast_target_limit: 1
+      arm: BOTH_ARMS
+      damage_type_id: "meridian_humanoid_test:palm_lift"
+      knockback { value: 0.1 unit: RATIO }
+      knockback_kind: PUSH
+      knockback_when_blocked: false
+      last_strike: true
+      dedup_group: "intercept_jab"
+      timing { kind: INTERCEPT stagger_millis: 400 }
+    }
+  }
+}
+
+definitions {
+  id: "meridian_humanoid_test:punish_jab"
+  version: 1
+  ai_hints {
+    minimum_distance { value: 0 unit: METER }
+    maximum_distance { value: 3 unit: METER }
+    maximum_hp_ratio { value: 1 unit: RATIO }
+    minimum_qi_ratio { value: 0 unit: RATIO }
+    category_weight { value: 0 unit: RATIO }
+  }
+  category: ATTACK
+  minimum_realm: WANDERING_QI
+  slots { id: "arm_muscles" module: TISSUE tags: "human:arm_muscle" minimum_count: 1 maximum_count: 6 }
+  body_scaling {
+    slot_ids: "arm_muscles"
+    ability: STRENGTH
+    minimum { value: 0.5 unit: RATIO }
+    maximum { value: 2 unit: RATIO }
+  }
+  cost {
+    work {
+      slot_id: "arm_muscles" force { value: 0 unit: NEWTON }
+      power { value: 50 unit: WATT } duration { value: 0.1 unit: SECOND }
+    }
+  }
+  phases { warmup_millis: 200 active_millis: 0 recovery_millis: 200 interruptible_by_damage: true }
+  cooldown_millis: 500
+  presentation { display_name: "加重拳" description: "测试用。" }
+  effects {
+    at_millis: 200
+    limb_strike {
+      shape: SINGLE_TARGET
+      facing: STRIKE_FORWARD
+      distance { value: 3 unit: METER }
+      angle { value: 60 unit: DEGREE }
+      multiplier { value: 0.5 unit: RATIO }
+      maximum_targets: 1
+      cast_target_limit: 1
+      arm: BOTH_ARMS
+      damage_type_id: "meridian_humanoid_test:palm_lift"
+      knockback { value: 0.1 unit: RATIO }
+      knockback_kind: PUSH
+      knockback_when_blocked: false
+      last_strike: true
+      dedup_group: "punish_jab"
+      timing { kind: PUNISH punish_multiplier { value: 1.5 unit: RATIO } stagger_millis: 400 }
+    }
+  }
+}
+
+definitions {
+  id: "meridian_humanoid_test:placed_jab"
+  version: 1
+  ai_hints {
+    minimum_distance { value: 0 unit: METER }
+    maximum_distance { value: 3 unit: METER }
+    maximum_hp_ratio { value: 1 unit: RATIO }
+    minimum_qi_ratio { value: 0 unit: RATIO }
+    category_weight { value: 0 unit: RATIO }
+  }
+  category: ATTACK
+  minimum_realm: WANDERING_QI
+  slots { id: "arm_muscles" module: TISSUE tags: "human:arm_muscle" minimum_count: 1 maximum_count: 6 }
+  body_scaling {
+    slot_ids: "arm_muscles"
+    ability: STRENGTH
+    minimum { value: 0.5 unit: RATIO }
+    maximum { value: 2 unit: RATIO }
+  }
+  cost {
+    work {
+      slot_id: "arm_muscles" force { value: 0 unit: NEWTON }
+      power { value: 50 unit: WATT } duration { value: 0.1 unit: SECOND }
+    }
+  }
+  phases { warmup_millis: 1000 active_millis: 0 recovery_millis: 200 interruptible_by_damage: true }
+  cooldown_millis: 500
+  presentation { display_name: "分高低的拳" description: "测试用。" }
+  effects {
+    at_millis: 1000
+    limb_strike {
+      shape: SINGLE_TARGET
+      facing: STRIKE_FORWARD
+      distance { value: 3 unit: METER }
+      angle { value: 60 unit: DEGREE }
+      multiplier { value: 0.5 unit: RATIO }
+      maximum_targets: 1
+      cast_target_limit: 1
+      arm: BOTH_ARMS
+      damage_type_id: "meridian_humanoid_test:palm_lift"
+      knockback { value: 0.1 unit: RATIO }
+      knockback_kind: PUSH
+      knockback_when_blocked: false
+      last_strike: true
+      dedup_group: "placed_jab"
+      placement { main: "torso" low: "legs" high: "head" }
+    }
+  }
+}

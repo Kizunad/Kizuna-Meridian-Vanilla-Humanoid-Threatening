@@ -60,6 +60,14 @@ final class HumanoidBrainTestConfigs {
                 current.response(), current.volumes(), concurrency));
     }
 
+    static void timingDuel(String entityId) {
+        // 时机用例只看大脑接式：学卷表清空，自动起格挡关掉，免得格挡占着身子耗尽臂力。
+        withVolumes(entityId, List.of());
+        HumanoidBrainConfig original = previous;
+        disableAutomaticGuard();
+        previous = original;
+    }
+
     static void disableAutomaticGuard() {
         // 只关闭大脑自动起格挡，正式格挡功法和体力结算仍由对应测试覆盖。
         HumanoidBrainConfig current = HumanoidBrain.config();

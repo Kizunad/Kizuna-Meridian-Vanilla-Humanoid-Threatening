@@ -1,12 +1,27 @@
 package dev.kizuna.meridian.humanoid.server;
 
+import dev.kizuna.meridian.humanoid.server.Encounter.Opening;
+
 import java.util.List;
 import java.util.Set;
 
 /** 本次决策时可施放的式：冷却、绑定和费用已经通过，只剩战术条件待判。 */
 public record Repertoire(List<Strike> strikes, List<Support> supports, Timing timing) {
-    /** 打击式：首击毫秒、打击距离和按当前对手估算的僵直毫秒，0 表示打不出僵直。 */
-    public record Strike(String technique, long firstHitMillis, double reach, long staggerMillis) { }
+    /**
+     * 打击式：首击毫秒、打击距离、按当前对手估算的受击僵直毫秒（0 表示打不出僵直），
+     * 以及目录给首击写的时机。
+     */
+    public record Strike(String technique, long firstHitMillis, double reach, long staggerMillis, Timed timed) {
+        public Strike(String technique, long firstHitMillis, double reach, long staggerMillis) {
+            // 没写时机的式。
+            this(technique, firstHitMillis, reach, staggerMillis, Timed.NONE);
+        }
+    }
+
+    /** 首击要抓对方哪个空当（截击抓起手，加重抓收招），以及从起手到打中要多少毫秒；射出去的算上飞行。 */
+    public record Timed(Opening.Window window, long landMillis) {
+        public static final Timed NONE = new Timed(Opening.Window.NONE, 0);
+    }
 
     /** 目录 ai_hints.support 声明的辅助式；tracked 是补放门槛读本式给予的哪一项状态的剩余。 */
     public record Support(String technique, Role role, int order, Gate gate, long refreshBeforeExpiryMillis,

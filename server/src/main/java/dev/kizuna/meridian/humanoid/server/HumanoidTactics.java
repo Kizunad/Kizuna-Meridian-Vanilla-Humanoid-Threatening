@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.server;
 import dev.kizuna.meridian.humanoid.server.Decision.Action;
 import dev.kizuna.meridian.humanoid.server.Encounter.Circumstance;
 import dev.kizuna.meridian.humanoid.server.Encounter.Incoming;
+import dev.kizuna.meridian.humanoid.server.Encounter.Opening;
 import dev.kizuna.meridian.humanoid.server.HumanoidAssessment.Stance;
 import dev.kizuna.meridian.humanoid.server.Repertoire.Role;
 import dev.kizuna.meridian.humanoid.server.Repertoire.Strike;
@@ -77,7 +78,7 @@ public final class HumanoidTactics {
 
     private static Optional<Decision> respond(Encounter encounter, Stance stance, Repertoire repertoire,
                                               TacticRules.Reaction reaction) {
-        // 对敌时先找能抢在对方起手结束前打出僵直的式；覆盖我的来袭进入反应窗口后再判断抗或躲。
+        // 对敌时先找能断掉对方起手的式，再找能抓对方收招的式；覆盖我的来袭进入反应窗口后再判断抗或躲。
         if (encounter.incoming().isEmpty()) {
             return Optional.empty();
         }
@@ -85,14 +86,19 @@ public final class HumanoidTactics {
         boolean casting = encounter.self().has(Fighter.Means.CASTING);
         boolean defending = encounter.has(Circumstance.RETREAT_BLOCKED)
                 || encounter.has(Circumstance.DEFENSIVE_STRIKE);
-        if (!casting && canStrike(encounter) && (stance == Stance.ENGAGE || defending)
-                && incoming.has(Incoming.Trait.INTERRUPTIBLE)) {
+        if (!casting && canStrike(encounter) && (stance == Stance.ENGAGE || defending)) {
             Optional<Decision> interrupt = interrupt(encounter.distance(), incoming, repertoire.strikes(), reaction);
             if (interrupt.isPresent()) {
                 if (stance == Stance.RETREAT) {
                     return Optional.of(interrupt.get().withMovement(Decision.Movement.RETREAT));
                 }
                 return interrupt;
+            }
+        }
+        if (!casting && canStrike(encounter) && stance == Stance.ENGAGE) {
+            Optional<Decision> punish = punish(encounter.distance(), incoming, repertoire.strikes(), reaction);
+            if (punish.isPresent()) {
+                return punish;
             }
         }
         long hit = incoming.millisUntilHit();
@@ -115,15 +121,49 @@ public final class HumanoidTactics {
 
     private static Optional<Decision> interrupt(double distance, Incoming incoming, List<Strike> strikes,
                                                 TacticRules.Reaction reaction) {
-        // 只用能造成僵直、距离够、首击加余量早于对方起手结束的式，取首击最快者。
-        long deadline = incoming.millisUntilWarmupEnd() - reaction.interruptMarginMillis();
+        // 能造成僵直的式只断得了可被受击打断的起手；写了截击的式不管对方可不可打断，只要赶在第一击之前打中。
+        // 两种都取首击最快者。
         return strikes.stream()
-                .filter(strike -> strike.staggerMillis() > 0 && distance <= strike.reach()
-                        && strike.firstHitMillis() < deadline)
+                .filter(strike -> distance <= strike.reach())
+                .filter(strike -> staggersInTime(strike, incoming, reaction)
+                        || catches(strike, Opening.Window.WINDUP, incoming.opening(), reaction))
                 .min(Comparator.comparingLong(Strike::firstHitMillis))
                 .map(strike -> Decision.cast(Action.INTERRUPT, strike.technique(),
-                        format("对方起手剩余 %d ms 可打断，%s 首击 %d ms 先到", incoming.millisUntilWarmupEnd(),
+                        format("对方起手剩余 %d ms 可打断，%s 首击 %d ms 先到", windupLeft(incoming),
                                 strike.technique(), strike.firstHitMillis())));
+    }
+
+    private static boolean staggersInTime(Strike strike, Incoming incoming, TacticRules.Reaction reaction) {
+        // 打得出受击僵直，首击加余量早于对方起手结束。
+        return incoming.has(Incoming.Trait.INTERRUPTIBLE) && strike.staggerMillis() > 0
+                && strike.firstHitMillis() < incoming.millisUntilWarmupEnd() - reaction.interruptMarginMillis();
+    }
+
+    private static boolean catches(Strike strike, Opening.Window window, Opening opening,
+                                   TacticRules.Reaction reaction) {
+        // 这一式专抓这种空当，而且打中的时刻加余量还在空当里。
+        return strike.timed().window() == window && opening.window() == window
+                && strike.timed().landMillis() < opening.remainingMillis() - reaction.interruptMarginMillis();
+    }
+
+    private static long windupLeft(Incoming incoming) {
+        // 写进理由的剩余毫秒：有起手空当时按第一击算，否则按起手阶段算。
+        if (incoming.opening().window() == Opening.Window.WINDUP) {
+            return incoming.opening().remainingMillis();
+        }
+        return incoming.millisUntilWarmupEnd();
+    }
+
+    private static Optional<Decision> punish(double distance, Incoming incoming, List<Strike> strikes,
+                                             TacticRules.Reaction reaction) {
+        // 对方出完最后一击正在收势：用写了加重的式里最快打中的一式。
+        return strikes.stream()
+                .filter(strike -> distance <= strike.reach())
+                .filter(strike -> catches(strike, Opening.Window.RECOVERY, incoming.opening(), reaction))
+                .min(Comparator.comparingLong(strike -> strike.timed().landMillis()))
+                .map(strike -> Decision.cast(Action.STRIKE, strike.technique(),
+                        format("对方收招还剩 %d ms，%s %d ms 打中", incoming.opening().remainingMillis(),
+                                strike.technique(), strike.timed().landMillis())));
     }
 
     private static Decision retreat(Encounter encounter, Repertoire repertoire, TacticRules rules) {

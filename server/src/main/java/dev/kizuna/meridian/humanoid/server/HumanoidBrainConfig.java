@@ -21,17 +21,29 @@ public record HumanoidBrainConfig(Schedule schedule, ThreatRules threat, Assessm
         }
     }
 
-    /** 战术阈值，以及突击落点离目标的距离、同一式连续施放失败后的屏蔽规则、对手胸甲护甲值到多少算「甲厚」。 */
+    /** 战术阈值，以及突击落点离目标的距离、同一式连续施放失败后的屏蔽规则、对手胸甲护甲值到多少算「甲厚」、出式时往哪看。 */
     public record ResponseRules(TacticRules tactics, double assaultStandOff, int failureLimit,
-                                long failureBlockMillis, WeaponRules weapons) {
+                                long failureBlockMillis, WeaponRules weapons, GazeRules gaze) {
         public ResponseRules(TacticRules tactics, double standOff, int limit, long blockMillis, double armor) {
-            // 直接使用旧构造入口的调用方沿用资源里的泼金门槛。
+            // 直接使用旧构造入口的调用方沿用资源里的泼金门槛和视线概率。
             this(tactics, standOff, limit, blockMillis, new WeaponRules(armor,
-                    HumanoidBrainConfigLoader.defaults().response().weapons().splashHealthRatio()));
+                    HumanoidBrainConfigLoader.defaults().response().weapons().splashHealthRatio()),
+                    HumanoidBrainConfigLoader.defaults().response().gaze());
         }
 
         public double armoredChestArmor() {
             return weapons.armoredChestArmor();
+        }
+    }
+
+    /** 出分高低落点的式时，压低视线打低处、抬高视线打高处的概率；其余平视躯干。 */
+    public record GazeRules(double lowChance, double highChance) {
+        public GazeRules {
+            // 两个概率加起来不能超过 1，剩下的才是平视。
+            if (!(lowChance >= 0 && highChance >= 0 && lowChance + highChance <= 1)) {
+                throw new IllegalArgumentException(HumanoidErrors.BRAIN
+                        + " response.aim_low_chance、aim_high_chance 不能为负，合计不超过 1：" + lowChance + " " + highChance);
+            }
         }
     }
 

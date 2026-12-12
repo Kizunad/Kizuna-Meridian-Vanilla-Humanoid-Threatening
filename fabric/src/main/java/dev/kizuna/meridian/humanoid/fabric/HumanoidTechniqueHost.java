@@ -413,7 +413,7 @@ public final class HumanoidTechniqueHost implements TechniqueHostEntrypoint {
                 .map(TechniqueProgress::getActiveCast);
     }
 
-    private static Optional<TechniqueDefinition> activeDefinition(LivingEntity entity) {
+    static Optional<TechniqueDefinition> activeDefinition(LivingEntity entity) {
         // 只从已发布进度读取当前式，不结清身体时间或创建新会话。
         return publishedProgress(entity).filter(TechniqueProgress::hasActiveCast)
                 .flatMap(progress -> TechniqueFabric.service().registry()

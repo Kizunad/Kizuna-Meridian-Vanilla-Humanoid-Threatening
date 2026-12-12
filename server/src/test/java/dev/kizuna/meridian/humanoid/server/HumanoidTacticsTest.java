@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.server;
 import dev.kizuna.meridian.humanoid.server.Decision.Action;
 import dev.kizuna.meridian.humanoid.server.Encounter.Circumstance;
 import dev.kizuna.meridian.humanoid.server.Encounter.Incoming;
+import dev.kizuna.meridian.humanoid.server.Encounter.Opening;
 import dev.kizuna.meridian.humanoid.server.Fighter.Condition;
 import dev.kizuna.meridian.humanoid.server.Fighter.Means;
 import dev.kizuna.meridian.humanoid.server.HumanoidAssessment.Stance;
@@ -36,6 +37,7 @@ public class HumanoidTacticsTest {
     private static final String INFUSE = "test:infuse";
     private static final long KNOCK_FIRST_HIT = 600;
     private static final long SLOW_FIRST_HIT = 800;
+    private static final long MARGIN = RULES.reaction().interruptMarginMillis();
     private static final double KNOCK_REACH = 3;
     private static final long KNOCK_STAGGER = 400;
     private static final long INCOMING_HIT = 800;
@@ -90,6 +92,56 @@ public class HumanoidTacticsTest {
         assertEquals(Action.DODGE, decide(encounter(AXE, CLOSE, incoming), Stance.ENGAGE, strikes(slow)).action());
         Decision retreating = decide(encounter(AXE, CLOSE, incoming), Stance.RETREAT, strikes(KNOCK_STRIKE));
         assertEquals(Action.DODGE, retreating.action());
+    }
+
+    @Test
+    public void interceptFormsBreakWindupsThatCannotBeInterrupted() {
+        // 受击打不断的起手，普通僵直式无能为力，写了截击的式照样抢；来不及或对方已经出击就不抢。
+        var windup = opened(Opening.Window.WINDUP, KNOCK_FIRST_HIT + MARGIN + 1);
+        var late = opened(Opening.Window.WINDUP, KNOCK_FIRST_HIT + MARGIN);
+        var recovering = opened(Opening.Window.RECOVERY, FAR_INCOMING_HIT);
+        Strike intercept = timed(Opening.Window.WINDUP, KNOCK_FIRST_HIT);
+        Decision caught = decide(encounter(AXE, CLOSE, windup), Stance.ENGAGE, strikes(intercept));
+        assertEquals(Action.INTERRUPT, caught.action());
+        assertEquals(Optional.of(KNOCK), caught.technique());
+        assertFalse(Action.INTERRUPT == decide(encounter(AXE, CLOSE, windup), Stance.ENGAGE,
+                strikes(KNOCK_STRIKE)).action());
+        for (Incoming missed : List.of(late, recovering)) {
+            Decision decision = decide(encounter(AXE, CLOSE, missed), Stance.ENGAGE, strikes(intercept));
+            assertFalse(Action.INTERRUPT == decision.action());
+        }
+        assertFalse(Action.INTERRUPT == decide(encounter(AXE, FAR, windup), Stance.ENGAGE,
+                strikes(intercept)).action());
+    }
+
+    @Test
+    public void punishFormsWaitForTheRecovery() {
+        // 对方在收招、打得到又赶得上时指名出加重的式；射出去的按射中那一刻算，飞得太久就不算赶上。
+        var recovering = opened(Opening.Window.RECOVERY, INCOMING_HIT);
+        Strike punish = timed(Opening.Window.RECOVERY, KNOCK_FIRST_HIT);
+        Decision caught = decide(encounter(AXE, CLOSE, recovering), Stance.ENGAGE, strikes(punish));
+        assertEquals(Action.STRIKE, caught.action());
+        assertEquals(Optional.of(KNOCK), caught.technique());
+        Strike slow = timed(Opening.Window.RECOVERY, INCOMING_HIT);
+        var windup = opened(Opening.Window.WINDUP, INCOMING_HIT);
+        assertEquals(Optional.empty(), decide(encounter(AXE, CLOSE, recovering), Stance.ENGAGE,
+                strikes(slow)).technique());
+        assertEquals(Optional.empty(), decide(encounter(AXE, CLOSE, windup), Stance.ENGAGE,
+                strikes(punish)).technique());
+        assertEquals(Optional.empty(), decide(encounter(AXE, CLOSE, recovering), Stance.RETREAT,
+                strikes(punish)).technique());
+        assertEquals(Optional.empty(), decide(encounter(AXE_CASTING, CLOSE, recovering), Stance.ENGAGE,
+                strikes(punish)).technique());
+    }
+
+    private static Incoming opened(Opening.Window window, long remainingMillis) {
+        // 不覆盖我、受击打不断，只露出一个空当的施放。
+        return new Incoming(Long.MAX_VALUE, 0, 0, Set.of(), new Opening(window, remainingMillis));
+    }
+
+    private static Strike timed(Opening.Window window, long landMillis) {
+        // 打不出受击僵直、专抓一种空当的式。
+        return new Strike(KNOCK, KNOCK_FIRST_HIT, KNOCK_REACH, 0, new Repertoire.Timed(window, landMillis));
     }
 
     @Test
