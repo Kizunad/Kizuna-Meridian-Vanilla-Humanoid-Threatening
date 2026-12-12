@@ -90,6 +90,8 @@
   这一类放在本仓不放功法库：出身附属要 Human 或本仓的身体宿主才能初始化，功法库自己的测试装配里没有。
 - `meridian_humanoid:villager_standing`，常驻，参数 `{"reputation": <-100..100>}`：加在原版 `Villager.getPlayerReputation` 的返回值上
   （`VillagerOriginStandingMixin`），原版打折和铁傀儡认人都读这个数。几条相加；没选出身是 0。
+- `meridian_humanoid:ill_repute`，写在出身的 `threats` 里，参数 `{"reputation": <-100..0>}`：和上一条一样加在村民声望上，只许往下扣，
+  出身卡把它列在「麻烦」一栏。重生归来带 −20（用户 12-05 勾定），常驻，不随品德回升；靠和各村民交易、做好事慢慢抵。
 - 开局卷学会时照常走功法库的「会的卷变了」，但这几卷在学卷表里都是必授的，不算稀有卷，不涨风声。
 - `meridian_humanoid:basic_breathing` 是无参数的常驻天赋。选定、进服和出身数据重载时，按当前出身重新确定基础吐纳授权。
   已学的卷由功法库保存，书籍阅读进度仍由玩家实际阅读取得。

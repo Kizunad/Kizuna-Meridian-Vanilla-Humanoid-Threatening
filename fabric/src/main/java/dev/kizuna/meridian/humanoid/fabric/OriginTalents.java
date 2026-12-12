@@ -9,6 +9,7 @@ import dev.kizuna.meridian.humanoid.server.OriginVolumes;
 import dev.kizuna.meridian.origin.fabric.OriginEntrypoint;
 import dev.kizuna.meridian.origin.fabric.OriginRegistrar;
 import dev.kizuna.meridian.origin.fabric.OriginTalentType;
+import dev.kizuna.meridian.origin.fabric.OriginThreatType;
 import dev.kizuna.meridian.origin.fabric.Origins;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.TechniqueLearned;
@@ -25,7 +26,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * 出身附属的登记入口：一次性天赋 {@code meridian_humanoid:starting_volume}（选定出身时学会一卷功法），
- * 常驻天赋 {@code meridian_humanoid:villager_standing}（每个村民对这名玩家的声望多出一截，买卖跟着便宜）。
+ * 常驻天赋 {@code meridian_humanoid:villager_standing}（每个村民对这名玩家的声望多出一截，买卖跟着便宜），
+ * 威胁 {@code meridian_humanoid:ill_repute}（恶名：声望低一截，列在出身卡的「麻烦」里，和天赋那条相加）。
  * 开局卷放在这里而不放功法库：出身附属要 Human 或本附属的身体宿主才能初始化，功法库自己的测试装配里没有。
  */
 public final class OriginTalents implements OriginEntrypoint {
@@ -45,6 +47,13 @@ public final class OriginTalents implements OriginEntrypoint {
     /** 村民声望这一类。 */
     public static final OriginTalentType<VillagerStanding> VILLAGER_STANDING = OriginTalentType.standing(
             Identifier.parse("meridian_humanoid:villager_standing"), STANDING);
+    /** 恶名只往下扣：要加声望写天赋那条。 */
+    static final Codec<VillagerStanding> ILL_REPUTE_PARAMS = RecordCodecBuilder.create(instance -> instance.group(
+            Codec.intRange(-MAX_REPUTATION, 0).fieldOf("reputation").forGetter(VillagerStanding::reputation))
+            .apply(instance, VillagerStanding::new));
+    /** 恶名这一类：重生开局声望低（用户 12-04「声望低开局」，12-05 勾定 −20）。 */
+    public static final OriginThreatType<VillagerStanding> ILL_REPUTE = new OriginThreatType<>(
+            Identifier.parse("meridian_humanoid:ill_repute"), ILL_REPUTE_PARAMS);
     static final Identifier REBORN = Identifier.parse("meridian_humanoid:reborn");
     static final String REVIVAL_LINE = "meridian_humanoid.revival.weak.reborn.";
     private static final OriginTalentType<Unit> BASIC_BREATHING = OriginTalentType.standing(
@@ -56,6 +65,7 @@ public final class OriginTalents implements OriginEntrypoint {
         registrar.talent(STARTING_VOLUME);
         registrar.talent(VILLAGER_STANDING);
         registrar.talent(BASIC_BREATHING);
+        registrar.threat(ILL_REPUTE);
     }
 
     static void initialize() {
@@ -107,9 +117,10 @@ public final class OriginTalents implements OriginEntrypoint {
         TechniqueLearned.announce(player, params.volume());
     }
 
-    /** 出身给这名玩家的村民声望，几条相加；没选出身是 0。读的是出身附属的内存缓存。 */
+    /** 出身给这名玩家的村民声望：天赋和恶名几条相加；没选出身是 0。读的是出身附属的内存缓存。 */
     public static int reputation(ServerPlayer player) {
-        return Origins.talents(player, VILLAGER_STANDING).stream().mapToInt(VillagerStanding::reputation).sum();
+        return Origins.talents(player, VILLAGER_STANDING).stream().mapToInt(VillagerStanding::reputation).sum()
+                + Origins.threats(player, ILL_REPUTE).stream().mapToInt(VillagerStanding::reputation).sum();
     }
 
     /** 出身 JSON 里开局卷这一条的参数：一卷功法的完整 ID。 */
@@ -117,7 +128,7 @@ public final class OriginTalents implements OriginEntrypoint {
         // 只有卷 ID，装没装开服时核对。
     }
 
-    /** 出身 JSON 里声望这一条的参数：加在原版闲话声望上的数。 */
+    /** 出身 JSON 里声望（天赋）或恶名（威胁）这一条的参数：加在原版闲话声望上的数。 */
     public record VillagerStanding(int reputation) {
         // 只有一个数，可正可负。
     }

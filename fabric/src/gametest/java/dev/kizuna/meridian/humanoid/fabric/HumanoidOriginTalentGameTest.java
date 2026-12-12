@@ -45,6 +45,10 @@ public final class HumanoidOriginTalentGameTest {
     private static final String REBORN_VOLUME = "meridian_basic_techniques:later_breathing_volume";
     private static final String DOOR_BREAKER_UPPER = "meridian_door_breaker:upper";
     private static final int REPUTATION_BONUS = 20;
+    /** 用户 12-05 勾定：重生开局村民声望 −20。 */
+    private static final int REBORN_ILL_REPUTE = -20;
+    /** 重生的麻烦两行：仇家、恶名。 */
+    private static final int REBORN_THREATS = 2;
     private static final int REBORN_COINS = 90;
     private static final BlockPos VILLAGER_AT = new BlockPos(1, 2, 1);
     private static final long SEED = 1;
@@ -113,6 +117,26 @@ public final class HumanoidOriginTalentGameTest {
         });
     }
 
+    @GameTest(maxTicks = TIMEOUT)
+    public void rebornStartsWithIllReputeAmongVillagers(GameTestHelper context) {
+        // 用户 12-04「声望低开局」、12-05 勾定 −20：选了重生，同一个村民对他的声望低 20；恶名列在麻烦里，参数只许往下扣。
+        var fixture = offeredReborn(context);
+        var player = fixture.player();
+        Villager villager = context.spawn(EntityTypes.VILLAGER, VILLAGER_AT);
+        waitUntil(context, () -> attached(player), () -> {
+            int before = villager.getPlayerReputation(player);
+            var choice = OriginChoice.newBuilder().setId(REBORN).build();
+            player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(
+                    OriginNetworking.CHOOSE.payload(choice.toByteArray())));
+            int after = villager.getPlayerReputation(player);
+            check(context, after == before + REBORN_ILL_REPUTE, "重生开局的村民声望：" + before + " → " + after);
+            check(context, OriginTalents.reputation(player) == REBORN_ILL_REPUTE, "重生的恶名没算进出身声望");
+            check(context, !parsesIllRepute("{\"reputation\":20}"), "往上加的恶名没被拒");
+            check(context, parsesIllRepute("{\"reputation\":-20}"), "写对的恶名读不出来");
+            finish(context, fixture);
+        });
+    }
+
     private static CrisisTestPlayer offeredReborn(GameTestHelper context) {
         // 筛选第一张就能抽到重生的身份，不改权重、不覆盖候选记录。
         var candidates = Origins.all().values().stream()
@@ -148,7 +172,7 @@ public final class HumanoidOriginTalentGameTest {
             }
             var reborn = Origins.all().get(Identifier.parse(REBORN));
             var entries = CrisisOrigins.entries(reborn);
-            check(context, reborn.threats().size() == 1 && entries.size() == 1
+            check(context, reborn.threats().size() == REBORN_THREATS && entries.size() == 1
                     && entries.getFirst().threat().party().equals("meridian_humanoid:old_register")
                     && missingText(reborn).isEmpty(),
                     "重生数据或文本不完整");
@@ -267,6 +291,11 @@ public final class HumanoidOriginTalentGameTest {
     private static boolean parsesVolume(String json) {
         // 开局卷的参数解码成没成。
         return OriginTalents.VOLUME.parse(JsonOps.INSTANCE, JsonParser.parseString(json)).isSuccess();
+    }
+
+    private static boolean parsesIllRepute(String json) {
+        // 恶名的参数解码成没成。
+        return OriginTalents.ILL_REPUTE_PARAMS.parse(JsonOps.INSTANCE, JsonParser.parseString(json)).isSuccess();
     }
 
     private static boolean parsesStanding(String json) {

@@ -32,6 +32,12 @@
         ],
         "stages": 0
       }
+    },
+    {
+      "type": "meridian_humanoid:ill_repute",
+      "params": {
+        "reputation": -20
+      }
     }
   ]
 }
