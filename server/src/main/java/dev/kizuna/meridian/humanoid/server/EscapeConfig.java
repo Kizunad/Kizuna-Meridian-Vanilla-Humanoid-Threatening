@@ -16,6 +16,8 @@ package dev.kizuna.meridian.humanoid.server;
  * @param wattsPerHardness      每 1 点方块硬度要多少瓦的双臂爆发才能一下拆掉
  * @param swingTicks            每下多少 tick
  * @param toolMultiplier        手里是合适工具时爆发乘这个数
+ * @param breachToTarget       自己没被围住、只是到不了目标时，绕不过是否也拆（默认拆；关掉只绕）
+ * @param breachMaxRise        目标比自己高出多少格以内才为进去而拆（更高的拆了也上不去）
  * @param perMobCooldownTicks   每只拆完一列后歇多久
  * @param globalBudgetPerTick   全服每 tick 最多开始几次拆块
  */
@@ -23,7 +25,7 @@ public record EscapeConfig(int recentHurtTicks, int checkIntervalTicks, double s
                            int stuckCacheTicks, double closeEnough, double detourAngleDegrees,
                            double detourDistance, int maxProbeBlocks, int maxBlocksPerColumn,
                            double wattsPerHardness, int swingTicks, double toolMultiplier,
-                           int perMobCooldownTicks, int globalBudgetPerTick) {
+                           boolean breachToTarget, double breachMaxRise, int perMobCooldownTicks, int globalBudgetPerTick) {
     private static final int MAX_TICKS = 72_000;
     private static final int MAX_PROBE = 16;
     private static final int MAX_COLUMN = 4;
@@ -42,6 +44,7 @@ public record EscapeConfig(int recentHurtTicks, int checkIntervalTicks, double s
                 || maxBlocksPerColumn < 1 || maxBlocksPerColumn > MAX_COLUMN
                 || !Double.isFinite(wattsPerHardness) || wattsPerHardness <= 0
                 || !between(toolMultiplier, 1, MAX_MULTIPLIER)
+                || !between(breachMaxRise, 0, MAX_DISTANCE)
                 || globalBudgetPerTick < 0 || globalBudgetPerTick > MAX_BUDGET) {
             throw HumanoidErrors.invalid(HumanoidErrors.CONFIG + ": 脱困参数越界");
         }

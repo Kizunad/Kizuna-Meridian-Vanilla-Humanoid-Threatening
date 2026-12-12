@@ -36,7 +36,7 @@ public final class EscapeConfigLoader {
         TOML.checkKeys(detour, Set.of("angle_degrees", "distance"), "detour.");
         TomlTable dig = TOML.table(root, "dig", "dig");
         TOML.checkKeys(dig, Set.of("max_probe_blocks", "max_blocks_per_column", "watts_per_hardness",
-                "swing_ticks", "tool_multiplier"), "dig.");
+                "swing_ticks", "tool_multiplier", "breach_to_target", "breach_max_rise"), "dig.");
         TomlTable limits = TOML.table(root, "limits", "limits");
         TOML.checkKeys(limits, Set.of("per_mob_cooldown_ticks", "global_budget_per_tick"), "limits.");
         return new EscapeConfig(
@@ -53,8 +53,18 @@ public final class EscapeConfigLoader {
                 TOML.finiteNumber(dig, "watts_per_hardness", "dig.watts_per_hardness"),
                 TOML.positiveInteger(dig, "swing_ticks", "dig.swing_ticks"),
                 TOML.finiteNumber(dig, "tool_multiplier", "dig.tool_multiplier"),
+                bool(dig, "breach_to_target"),
+                TOML.finiteNumber(dig, "breach_max_rise", "dig.breach_max_rise"),
                 integer(limits, "per_mob_cooldown_ticks"),
                 integer(limits, "global_budget_per_tick"));
+    }
+
+    private static boolean bool(TomlTable table, String key) {
+        Boolean value = table.isBoolean(key) ? table.getBoolean(key) : null;
+        if (value == null) {
+            throw TOML.invalid("dig." + key + " 必须是 true 或 false");
+        }
+        return value;
     }
 
     private static int integer(TomlTable table, String key) {

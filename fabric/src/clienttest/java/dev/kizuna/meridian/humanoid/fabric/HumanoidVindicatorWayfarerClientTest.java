@@ -156,7 +156,7 @@ public final class HumanoidVindicatorWayfarerClientTest implements FabricClientG
         });
     }
 
-    private static void clearRandomTechniques(Mob mob) {
+    static void clearRandomTechniques(Mob mob) {
         var session = HumanoidTechniqueHost.prepare(mob);
         var body = session.body();
         var cleared = body.techniqueProgress().toBuilder().clearKnown().build();

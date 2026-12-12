@@ -6,6 +6,7 @@
   "environment": "client",
   "entrypoints": {
     "fabric-client-gametest": [
+      "dev.kizuna.meridian.humanoid.fabric.HumanoidEscapeFilmClientTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidGuardClientTest",
       "dev.kizuna.meridian.humanoid.fabric.BirthOutfitClientTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidVindicatorWayfarerClientTest"

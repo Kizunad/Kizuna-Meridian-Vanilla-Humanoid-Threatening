@@ -5,6 +5,7 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 public class EscapeConfigTest {
     private static final double EPSILON = 1.0e-9;
@@ -19,6 +20,18 @@ public class EscapeConfigTest {
         assertEquals(2, config.maxBlocksPerColumn());
         assertEquals(3900.0, config.wattsPerHardness(), EPSILON);
         assertEquals(2, config.globalBudgetPerTick());
+        assertTrue(config.breachToTarget());
+        assertEquals(2.0, config.breachMaxRise(), EPSILON);
+    }
+
+    @Test
+    public void breachToTargetIsAnExplicitBoolean() {
+        String text = dev.kizuna.meridian.config.TomlFile.resource(EscapeConfigLoader.class,
+                EscapeConfigLoader.DEFAULT_RESOURCE);
+        assertFalse(EscapeConfigLoader.parse(text.replace("breach_to_target = true", "breach_to_target = false"))
+                .breachToTarget());
+        assertThrows(IllegalArgumentException.class,
+                () -> EscapeConfigLoader.parse(text.replace("breach_to_target = true", "breach_to_target = 1")));
     }
 
     @Test
@@ -49,6 +62,8 @@ public class EscapeConfigTest {
                 () -> EscapeConfigLoader.parse(text.replace("checks = 2", "checks = 2\nchecs = 3")));
         assertThrows(IllegalArgumentException.class,
                 () -> EscapeConfigLoader.parse(text.replace("tool_multiplier = 3.0", "tool_multiplier = 0.5")));
+        assertThrows(IllegalArgumentException.class,
+                () -> EscapeConfigLoader.parse(text.replace("breach_max_rise = 2.0", "breach_max_rise = -1.0")));
         assertThrows(IllegalArgumentException.class,
                 () -> EscapeConfigLoader.parse(text.replace("global_budget_per_tick = 2", "global_budget_per_tick = -1")));
         assertThrows(IllegalArgumentException.class,

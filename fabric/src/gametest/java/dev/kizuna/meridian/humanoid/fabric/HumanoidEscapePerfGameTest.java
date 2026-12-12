@@ -29,7 +29,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 性能基准，不是回归用例：100 只类人（一半有目标，有目标的里三成关在石室里），脱困开、关交替各量几段，
+ * 性能基准，不是回归用例：100 只类人（一半有目标；有目标的里三成自己关在石室里，三成自己走得动、目标关在石室里，
+ * 后一批量的是绕路和拆墙进屋），脱困开、关交替各量几段，
  * 比服务端每 tick 的耗时。只在 -PreproMode=escape-perf 下单独运行，结果写到运行目录的 perf-escape.txt。
  * 开关交替（关、开、关、开……）是为了让拆墙、走位造成的世界变化对两边一样摊开，不让先后顺序偏向哪一边。
  */
@@ -43,6 +44,8 @@ public final class HumanoidEscapePerfGameTest {
     private static final int EDGE = MARGIN * 2 + (GRID - 1) * SPACING + 2;
     /** 有目标的 50 只里，每 10 只关 3 只进石室：三成。 */
     private static final int WALLED_PER_TEN = 3;
+    /** 接着的 3 只自己在外面，目标关进石室：默认绕一次再拆墙进去。 */
+    private static final int FOE_WALLED_PER_TEN = 3;
     private static final int IDLE_TICKS = 40;
     private static final int WARMUP_TICKS = 100;
     private static final int PHASE_TICKS = 200;
@@ -104,8 +107,15 @@ public final class HumanoidEscapePerfGameTest {
                 if (column % 2 == 1) {
                     type = EntityTypes.VINDICATOR;
                 }
-                if (hunting && hunters++ % 10 < WALLED_PER_TEN) {
+                int turn = hunters % 10;
+                if (hunting) {
+                    hunters++;
+                }
+                if (hunting && turn < WALLED_PER_TEN) {
                     cell(context, spot);
+                }
+                if (hunting && turn >= WALLED_PER_TEN && turn < WALLED_PER_TEN + FOE_WALLED_PER_TEN) {
+                    cell(context, spot.offset(2, 0, 2));
                 }
                 Mob mob = spawn(context, type, HumanoidTier.TRUE_QI, "mob-" + row + "-" + column, spot);
                 if (hunting) {
@@ -153,6 +163,7 @@ public final class HumanoidEscapePerfGameTest {
         private int ticks;
         private long checks;
         private String gates = "";
+        private long detours;
         private long digs;
         private long broken;
 
@@ -170,6 +181,7 @@ public final class HumanoidEscapePerfGameTest {
                 add(other.nanos[index]);
             }
             checks += other.checks;
+            detours += other.detours;
             digs += other.digs;
             broken += other.broken;
         }
@@ -182,8 +194,8 @@ public final class HumanoidEscapePerfGameTest {
             double high = sorted[Math.min(ticks - 1, ticks * 95 / 100)] / NANOS_PER_MILLI;
             double worst = sorted[ticks - 1] / NANOS_PER_MILLI;
             return String.format(Locale.ROOT,
-                    "%s ticks=%d mean_ms=%.3f median_ms=%.3f p95_ms=%.3f max_ms=%.3f checks=%d digs_started=%d blocks_broken=%d",
-                    label, ticks, mean, median, high, worst, checks, digs, broken) + (gates.isEmpty() ? "" : " " + gates);
+                    "%s ticks=%d mean_ms=%.3f median_ms=%.3f p95_ms=%.3f max_ms=%.3f checks=%d detours=%d digs_started=%d blocks_broken=%d",
+                    label, ticks, mean, median, high, worst, checks, detours, digs, broken) + (gates.isEmpty() ? "" : " " + gates);
         }
     }
 
@@ -201,6 +213,7 @@ public final class HumanoidEscapePerfGameTest {
         private final List<Mob> hunters = new ArrayList<>();
         private int ticks;
         private long checksAtStart;
+        private long detoursAtStart;
         private long digsAtStart;
         private long brokenAtStart;
 
@@ -272,6 +285,7 @@ public final class HumanoidEscapePerfGameTest {
             }
             phases.add(new Bucket((on ? "on-" : "off-") + index, PHASE_TICKS));
             checksAtStart = HumanoidEscape.stats().checks();
+            detoursAtStart = HumanoidEscape.stats().detours();
             reaimsAtStart = reaims;
             respawnsAtStart = respawns;
             digsAtStart = HumanoidEscape.stats().digsStarted();
@@ -284,6 +298,7 @@ public final class HumanoidEscapePerfGameTest {
             }
             Bucket phase = phases.getLast();
             phase.checks = HumanoidEscape.stats().checks() - checksAtStart;
+            phase.detours = HumanoidEscape.stats().detours() - detoursAtStart;
             phase.digs = HumanoidEscape.stats().digsStarted() - digsAtStart;
             phase.broken = HumanoidEscape.stats().blocksBroken() - brokenAtStart;
             // 门槛诊断：段末还盯着目标的、受大脑接管的、身体在凡人档以上的各有几只。
@@ -312,6 +327,7 @@ public final class HumanoidEscapePerfGameTest {
                 throw new UncheckedIOException(failure);
             }
             context.assertTrue(on.checks > 0, "开着脱困的几段一次判定都没有，基准没量到脱困");
+            context.assertTrue(on.detours > 0, "开着脱困的几段一次都没绕，基准没量到绕路");
             mobs.forEach(Mob::discard);
             foes.forEach(Mob::discard);
             context.succeed();
