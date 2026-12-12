@@ -222,7 +222,7 @@
 | 冤家路窄 | `grudge_slain.json`（父：不速之客，goal） | `grudge_slain` | 记仇的人带队的那一场赢了，或它撤走途中被追上打死 |
 | 了断 | `feud_ended.json`（父：不速之客，challenge） | `feud_ended` | 赢了一场，出身的那条仇家这一回从没打完变成打完（`CrisisFeuds.ended`） |
 
-说明文字由 Gemini 照事实写（会话仓 `handoff/crisis-lore-20261115/gen-advancement.py`、`facts-advancement.md`），
+说明文字由 Gemini 照事实写（会话仓 `handoff/crisis-lore-20261115/gen-advancement.py`、`facts-advancement.md`；「了断」12-13 随重生出身改成「旧账引来的仇家」，稿在 `handoff/i5-c4-c8-work/origin-goals/c6-reborn-past/feud-ended/`），
 标题照设计表，英文标题也由它译。「出身仇家打完」只看这一回了结前后：已经打完的仇家不会再排，所以只给一次。
 
 ## 功法谱
