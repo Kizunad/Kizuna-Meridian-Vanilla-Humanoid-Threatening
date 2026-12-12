@@ -27,8 +27,9 @@ public final class CrisisRaiders {
      *
      * @param player 原先盯的玩家
      * @param since 开始撤的服务器 tick
+     * @param fleeing 是逃命不是走开：村民类也放开了跑
      */
-    record Retreat(UUID player, int since) { }
+    record Retreat(UUID player, int since, boolean fleeing) { }
 
     private CrisisRaiders() {
         // 只有静态登记表，服务端主线程读写。
@@ -55,7 +56,7 @@ public final class CrisisRaiders {
         for (UUID raider : raiders(player)) {
             QUARRY.remove(raider);
             ESCORTS.remove(raider);
-            RETREATING.put(raider, new Retreat(player, tick));
+            RETREATING.put(raider, new Retreat(player, tick, false /* fleeing */));
         }
     }
 
@@ -64,9 +65,9 @@ public final class CrisisRaiders {
         return Map.copyOf(RETREATING);
     }
 
-    static void withdraw(Mob guest, UUID owner) {
+    static void withdraw(Mob guest, UUID owner, boolean fleeing) {
         int tick = guest.level().getServer().getTickCount();
-        RETREATING.put(guest.getUUID(), new Retreat(owner, tick));
+        RETREATING.put(guest.getUUID(), new Retreat(owner, tick, fleeing));
     }
 
     static void dismiss(UUID raider) {

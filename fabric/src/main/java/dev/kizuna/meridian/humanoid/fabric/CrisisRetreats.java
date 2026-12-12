@@ -23,7 +23,6 @@ final class CrisisRetreats {
     private static final int MIN_TICKS = 60;
     private static final double WATCHED_WITHIN = 48;
     private static final double STRIDE = 16;
-    private static final double SPEED = 1.0;
     private static final List<Orphan> ORPHANS = new ArrayList<>();
 
     /** 加载进来、没人认领的来人：在哪个世界、是哪一个。 */
@@ -76,7 +75,7 @@ final class CrisisRetreats {
                 CrisisRaiders.dismiss(entry.getKey());
                 continue;
             }
-            away(mob);
+            away(mob, entry.getValue().fleeing() ? HumanoidVisitors.FLEE_PACE : HumanoidVisitors.pace(mob));
         }
     }
 
@@ -96,7 +95,7 @@ final class CrisisRetreats {
                 && player.distanceTo(mob) <= WATCHED_WITHIN && player.hasLineOfSight(mob));
     }
 
-    private static void away(Mob mob) {
+    private static void away(Mob mob, double pace) {
         // 不打人；最近的玩家在 48 格内就朝背离他的方向走一段，没有就站着等消失。
         mob.setTarget(null);
         Player nearest = mob.level().getNearestPlayer(mob, WATCHED_WITHIN);
@@ -106,7 +105,7 @@ final class CrisisRetreats {
         Vec3 away = mob.position().subtract(nearest.position()).multiply(1, 0, 1);
         Vec3 heading = away.lengthSqr() < 1e-6 ? mob.getLookAngle().multiply(-1, 0, -1) : away.normalize();
         Vec3 goal = mob.position().add(heading.scale(STRIDE));
-        mob.getNavigation().moveTo(goal.x, goal.y, goal.z, SPEED);
+        mob.getNavigation().moveTo(goal.x, goal.y, goal.z, pace);
     }
 
     static void clear() {

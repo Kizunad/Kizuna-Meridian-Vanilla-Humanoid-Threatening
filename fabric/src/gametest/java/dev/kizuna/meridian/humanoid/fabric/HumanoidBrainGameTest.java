@@ -73,6 +73,9 @@ import org.slf4j.LoggerFactory;
 public final class HumanoidBrainGameTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("meridian_humanoid_test");
     private static final String UNARMED_BATCH = "meridian_humanoid_test:brain_unarmed";
+    /** 设圈和负对照各占一个批次：Arena 开场会清掉同批其他用例的生物。 */
+    private static final String RESTRICTED_BATCH = "meridian_humanoid_test:brain_unarmed_restricted";
+    private static final String UNRESTRICTED_BATCH = "meridian_humanoid_test:brain_unarmed_unrestricted";
     private static final String ARMED_VILLAGER_BATCH = "meridian_humanoid_test:brain_armed_villager";
     private static final String STAND_GROUND_BATCH = "meridian_humanoid_test:brain_stand_ground";
     /** 胸口打到两成：低于「最弱部位」的撤退门槛 0.25，又没到死；两臂的力量不受影响。 */
@@ -178,6 +181,10 @@ public final class HumanoidBrainGameTest {
     private static final Set<String> LIMB_MUSCLES = Set.of(HumanoidFighters.ARM_MUSCLE, HumanoidFighters.LEG_MUSCLE);
     private static final Set<Decision.Action> RESPONSES = EnumSet.of(Decision.Action.INTERRUPT,
             Decision.Action.DODGE, Decision.Action.ABSORB);
+    /** 圈半径：比 RETREAT_NEAR 的起始间距大，撤退要真走几步才碰圈边。 */
+    private static final int RESTRICT_RADIUS = 5;
+    /** 实体中心可以越过目的格中心半格多一点。 */
+    private static final double RESTRICT_SLACK = 1.5;
     private static final Set<Decision.Action> RETREATS = EnumSet.of(Decision.Action.RETREAT, Decision.Action.KITE);
 
     @GameTest(maxTicks = LONG_TIMEOUT, environment = UNARMED_BATCH, structure = RETREAT_STRUCTURE)
@@ -199,6 +206,56 @@ public final class HumanoidBrainGameTest {
                     arena.await(RESUME_TICKS, () -> !HumanoidBrain.directing(villager) && routineRunning(villager),
                             () -> "威胁消失后村民没有回到原版日常：" + decisions(villager), arena::finish);
                 });
+    }
+
+    @GameTest(maxTicks = LONG_TIMEOUT, environment = RESTRICTED_BATCH, structure = RETREAT_STRUCTURE)
+    public void restrictedVillagerRetreatsOnlyInsideItsRange(GameTestHelper context) {
+        // 设了活动范围（setHomeTo）的村民照样评成撤退，但 200 刻里不出圈；圈边上退不了时怎么做记进日志。
+        var arena = new Arena(context);
+        Villager villager = arena.spawn(EntityTypes.VILLAGER, HumanoidTier.WANDERING_QI, "restricted",
+                RETREAT_SUBJECT);
+        BlockPos center = villager.blockPosition();
+        villager.setHomeTo(center, RESTRICT_RADIUS);
+        Vindicator hunter = arena.spawn(EntityTypes.VINDICATOR, HumanoidTier.WANDERING_QI, "restricted-hunter",
+                RETREAT_NEAR);
+        hunter.setNoAi(true /* aiDisabled */);
+        hunter.setTarget(villager);
+        double[] farthest = {0};
+        boolean[] retreated = {false};
+        arena.observe(RETREAT_TICKS, () -> {
+            farthest[0] = Math.max(farthest[0], fromCenter(villager, center));
+            retreated[0] |= lastActionIs(villager, Decision.Action.RETREAT);
+            return false;
+        }, () -> {
+            LOGGER.info("圈内撤退：离圈心最远 {}，末了离圈心 {}、离对手 {}，决策 {}",
+                    String.format("%.2f", farthest[0]), String.format("%.2f", fromCenter(villager, center)),
+                    String.format("%.2f", villager.distanceTo(hunter)), decisions(villager));
+            context.assertTrue(retreated[0], "设圈的村民根本没评成撤退，测不到圈：" + decisions(villager));
+            context.assertTrue(farthest[0] <= RESTRICT_RADIUS + RESTRICT_SLACK,
+                    "设圈的村民退出了圈：离圈心最远 " + farthest[0] + " / " + decisions(villager));
+            arena.finish();
+        });
+    }
+
+    @GameTest(maxTicks = LONG_TIMEOUT, environment = UNRESTRICTED_BATCH, structure = RETREAT_STRUCTURE)
+    public void unrestrictedVillagerRetreatsPastThatRange(GameTestHelper context) {
+        // 负对照：同样的摆法不设圈，村民 200 刻里会退到上一条那个圈外，说明那条的「不出圈」是圈管住的。
+        var arena = new Arena(context);
+        Villager villager = arena.spawn(EntityTypes.VILLAGER, HumanoidTier.WANDERING_QI, "unrestricted",
+                RETREAT_SUBJECT);
+        BlockPos center = villager.blockPosition();
+        Vindicator hunter = arena.spawn(EntityTypes.VINDICATOR, HumanoidTier.WANDERING_QI, "unrestricted-hunter",
+                RETREAT_NEAR);
+        hunter.setNoAi(true /* aiDisabled */);
+        hunter.setTarget(villager);
+        arena.await(RETREAT_TICKS, () -> fromCenter(villager, center) > RESTRICT_RADIUS + RESTRICT_SLACK,
+                () -> "不设圈的村民没有退出 " + RESTRICT_RADIUS + " 格：" + decisions(villager), arena::finish);
+    }
+
+    private static double fromCenter(Mob mob, BlockPos center) {
+        // 水平距离，和 isWithinHome 一样不看高度差以外的东西。
+        return Math.sqrt(mob.position().distanceToSqr(Vec3.atBottomCenterOf(center))
+                - Math.pow(mob.getY() - center.getY(), 2));
     }
 
     @GameTest(maxTicks = LONG_TIMEOUT,

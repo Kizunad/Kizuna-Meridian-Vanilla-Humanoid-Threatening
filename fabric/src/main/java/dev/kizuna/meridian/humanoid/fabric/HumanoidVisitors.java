@@ -16,7 +16,9 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.npc.villager.AbstractVillager;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.phys.Vec3;
 
@@ -165,6 +167,11 @@ public final class HumanoidVisitors {
     }
 
     private static final float VISITOR_STRIKE = 2.0F;
+    private static final double VILLAGER_PACE = 0.65;
+    /** 逃命的倍率：村民类约每秒九格。 */
+    static final double FLEE_PACE = 1.0;
+    /** 停下时离地的最多往下找这么多格地面。 */
+    private static final double LANDING = 3;
 
     /** 双方由同一现场选出，沿可走路径接近；只有到身边且看得见时才打中。 */
     public static void engage(Mob guest, net.minecraft.world.entity.LivingEntity opponent) {
@@ -211,21 +218,52 @@ public final class HumanoidVisitors {
     public static void restrain(Mob guest) {
         if (guest.entityTags().contains(VISITOR)) {
             clearOpponent(guest);
-            guest.getNavigation().stop();
             guest.setTarget(null);
-            guest.setNoAi(true /* noAi */);
+            halt(guest);
             guest.setPose(Pose.SITTING);
         }
     }
 
+    /**
+     * 当场站住、关掉 AI。关了 AI 的生物不再走物理步，走路时的速度会一直留在身上：
+     * 看速度判断走没走的（例如 PA-Mobs 的平和待机和手势）就一直当他在走，什么都不摆。所以连速度一起清掉。
+     * 重力也跟着停：被打得离了地、正下台阶的，先落到脚下的地面上再停，免得悬在半空。
+     */
+    public static void halt(Mob guest) {
+        guest.getNavigation().stop();
+        guest.setAggressive(false);
+        if (!guest.onGround() && !guest.isInWater() && !guest.isPassenger()) {
+            guest.move(MoverType.SELF, new Vec3(0, -LANDING, 0));
+        }
+        guest.setDeltaMovement(Vec3.ZERO);
+        guest.setNoAi(true /* noAi */);
+    }
+
+    /**
+     * 走来、走远用的导航速度倍率，按常人步行定。原版地面移动的实际速度随倍率的平方涨：村民、流浪商人倍率 1 是
+     * 每秒九格多的飞奔（原版自己走路也只用 0.5），0.65 约每秒四格；灾厄村民这类倍率 1 约每秒五格，照旧。
+     */
+    static double pace(Mob guest) {
+        return guest instanceof AbstractVillager ? VILLAGER_PACE : 1.0;
+    }
+
     /** 访客沿撤退路径自行走远，保留随身实物直到实际退场。 */
     public static void withdraw(Mob guest, UUID owner) {
+        leave(guest, owner, false /* fleeing */);
+    }
+
+    /** 同 {@link #withdraw}，但是逃命：剧情里被打跑、夺门而逃的用这个，村民类不按步行走。 */
+    public static void flee(Mob guest, UUID owner) {
+        leave(guest, owner, true /* fleeing */);
+    }
+
+    private static void leave(Mob guest, UUID owner, boolean fleeing) {
         if (guest.entityTags().contains(VISITOR)) {
             clearOpponent(guest);
             guest.addTag(CrisisArrivals.RAIDER_TAG);
             guest.setTarget(null);
             guest.setNoAi(false /* noAi */);
-            CrisisRaiders.withdraw(guest, owner);
+            CrisisRaiders.withdraw(guest, owner, fleeing);
         }
     }
 

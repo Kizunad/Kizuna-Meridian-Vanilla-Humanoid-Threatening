@@ -31,6 +31,8 @@ public final class HumanoidApproachGameTest {
     private static final int CHUNKS = 5;
     private static final java.util.Map<UUID, java.util.List<long[]>> FORCED = new java.util.HashMap<>();
     private static final double JUMP = 2.5;
+    /** 走到 5 格内就停，停下时不该贴到玩家身上。 */
+    private static final double NOT_IN_FACE = 2;
     private static final int WALL_RADIUS = 9;
     private static final int WALL_HEIGHT = 4;
     /** 往东挪这么远：离所有用例的场地都远，那里的区块没加载。 */
@@ -48,7 +50,16 @@ public final class HumanoidApproachGameTest {
                     "到了却离玩家 " + guest.distanceTo(player) + " 格");
             check(context, guest.isNoAi() && !guest.entityTags().contains(HumanoidApproaches.WALKER_TAG),
                     "到了以后没停下交给发起方");
+            check(context, guest.getDeltaMovement().horizontalDistanceSqr() == 0,
+                    "停下了身上还留着走路的速度：" + guest.getDeltaMovement());
+            check(context, guest.distanceTo(player) >= NOT_IN_FACE, "走到玩家脸上才停：" + guest.distanceTo(player));
             HumanoidApproaches.release(visit);
+            // 走开按步行，逃命放开跑。
+            HumanoidVisitors.withdraw(guest, player.getUUID());
+            check(context, !guest.isNoAi() && !CrisisRaiders.retreats().get(guest.getUUID()).fleeing(),
+                    "告辞走开却当成逃命");
+            HumanoidVisitors.flee(guest, player.getUUID());
+            check(context, CrisisRaiders.retreats().get(guest.getUUID()).fleeing(), "逃命却按步行走");
             guest.discard();
             finish(context, fixture);
         });

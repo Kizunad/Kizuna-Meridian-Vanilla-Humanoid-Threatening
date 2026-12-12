@@ -65,7 +65,8 @@ public final class HumanoidHealthHost implements BodyHealthHost {
         BodyMessages.TimeCursor now = HumanoidFabric.now();
         HumanoidBodyState state = bodyState(entity, species, now);
         try {
-            HumanoidTechniqueHost.settleGuardIfNeeded(entity, state);
+            // 先推进到当前时钟（同 inspect / 做功入口）；只在有护体时结算的话，生成后走过一段的身体会被拒为待结算。
+            HumanoidFabric.enqueueRelease(entity, state.settle(now));
             state.debugQi(request, now);
         } catch (HumanoidBodyState.HumanoidHealthFailure rejected) {
             return rejected.code();

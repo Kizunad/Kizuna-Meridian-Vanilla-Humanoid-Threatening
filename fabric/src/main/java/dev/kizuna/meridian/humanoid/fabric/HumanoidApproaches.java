@@ -49,7 +49,6 @@ public final class HumanoidApproaches {
     private static final int CLIFF_DROP = 3;
     private static final double HEAD_HEIGHT = 1.6;
     private static final double WATCH_MARGIN = 16;
-    private static final double SPEED = 1.0;
     private static final double PROGRESS = 1.0;
     private static final int STUCK_TICKS = 100;
     private static final double HOP_MIN_GAIN = 8;
@@ -264,12 +263,11 @@ public final class HumanoidApproaches {
         // 停下，转向玩家，关掉 AI 交给发起方。
         walk.phase = Phase.ARRIVED;
         guest.removeTag(WALKER_TAG);
-        guest.getNavigation().stop();
         if (guest.getBrain().checkMemory(MemoryModuleType.WALK_TARGET, MemoryStatus.REGISTERED)) {
             guest.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         }
         face(guest, player);
-        guest.setNoAi(true /* noAi */);
+        HumanoidVisitors.halt(guest);
     }
 
     private static void fail(Mob guest, UUID visit, Walk walk) {
@@ -293,9 +291,9 @@ public final class HumanoidApproaches {
         // 有大脑走路记忆的（村民这类）同时写走路目标，免得大脑把导航改回去；其余直接走原版导航。
         if (guest.getBrain().checkMemory(MemoryModuleType.WALK_TARGET, MemoryStatus.REGISTERED)) {
             guest.getBrain().setMemory(MemoryModuleType.WALK_TARGET,
-                    new WalkTarget(player.blockPosition(), (float) SPEED, 1));
+                    new WalkTarget(player.blockPosition(), (float) HumanoidVisitors.pace(guest), 1));
         }
-        guest.getNavigation().moveTo(player, SPEED);
+        guest.getNavigation().moveTo(player, HumanoidVisitors.pace(guest));
     }
 
     private static boolean closesIn(Mob guest, ServerPlayer player) {

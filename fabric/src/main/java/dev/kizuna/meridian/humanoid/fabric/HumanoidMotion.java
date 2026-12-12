@@ -196,7 +196,12 @@ final class HumanoidMotion {
         if (distance < range.minimum()) {
             if (pathDue(mob, mind)) {
                 Vec3 destination = opponent.position().add(away(mob, opponent).scale(range.minimum()));
-                mob.getNavigation().moveTo(destination.x, destination.y, destination.z, speeds.flee());
+                // 设了活动范围（setHomeTo）时不退出圈外；退不了就停住，在原地守带。
+                if (mob.isWithinHome(BlockPos.containing(destination))) {
+                    mob.getNavigation().moveTo(destination.x, destination.y, destination.z, speeds.flee());
+                } else {
+                    mob.getNavigation().stop();
+                }
                 pathed(mob, mind);
             }
             return;
@@ -312,7 +317,8 @@ final class HumanoidMotion {
             return false;
         }
         Vec3 destination = directive.destination().orElseThrow();
-        return mob.position().distanceTo(destination) > ARRIVED_DISTANCE
+        return mob.isWithinHome(BlockPos.containing(destination))
+                && mob.position().distanceTo(destination) > ARRIVED_DISTANCE
                 && destination.distanceToSqr(threat.position()) >= minimumDistance * minimumDistance;
     }
 
@@ -339,10 +345,11 @@ final class HumanoidMotion {
 
     private static void addRetreatCandidate(Mob mob, LivingEntity threat, BlockPos candidate, double minimumDistance,
                                              Set<BlockPos> candidates) {
-        // 目的地须能站立、容纳实体且确实增加间距；高度搜索处理台阶和起跳后的坐标。
+        // 目的地须能站立、容纳实体、确实增加间距，并在活动范围内（没设 home 时恒真）；高度搜索处理台阶和起跳后的坐标。
         BlockPos.findClosestMatch(candidate, 0, RETREAT_VERTICAL_RANGE, point -> {
             Vec3 destination = Vec3.atBottomCenterOf(point);
             return destination.distanceToSqr(threat.position()) >= minimumDistance * minimumDistance
+                    && mob.isWithinHome(point)
                     && standable(mob, point);
         }).ifPresent(point -> candidates.add(point.immutable()));
     }
