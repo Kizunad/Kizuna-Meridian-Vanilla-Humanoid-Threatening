@@ -113,7 +113,7 @@ public final class HumanoidWitchLifecycleGameTest {
         var before = WitchTestSupport.body(witch).getMeridianStatesList();
         var request = WitchTestSupport.request(witch, HumanoidWitchAi.MIST);
         var outcome = TechniqueFabric.service().cast(witch.getUUID(), request);
-        context.assertTrue(!outcome.hasBinding() && outcome.getReason().equals("16 m 内没有你下的这种药"),
+        context.assertTrue(!outcome.hasBinding() && outcome.getReason().equals("16 格内没有你留下的这种残药"),
                 "无残药拒绝不明确：" + outcome);
         context.assertTrue(before.equals(WitchTestSupport.body(witch).getMeridianStatesList()), "拒绝却扣了真元");
         context.assertTrue(!HumanoidTechniqueHost.hasActiveCast(witch) && witch.getMainHandItem() == bottle,

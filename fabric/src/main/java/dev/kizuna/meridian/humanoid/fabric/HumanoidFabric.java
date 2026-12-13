@@ -532,10 +532,22 @@ public final class HumanoidFabric implements ModInitializer {
             averageDensity = amount / volume;
         }
         String source = body.regionSource();
-        return Component.literal("档位=" + snapshot.getRealm().name()
-                + " 开拓列表=" + opened + " 主属性=" + mainAttribute(snapshot)
-                + " 密度=" + averageDensity + " 装填体积=" + volume
+        return Component.literal("境界=" + realmName(snapshot.getRealm())
+                + " 已通经脉=" + opened + " 主属性=" + mainAttribute(snapshot)
+                + " 平均密度=" + averageDensity + " 装填体积=" + volume
                 + " 区域=" + (source.isBlank() ? "无" : source));
+    }
+
+    static String realmName(BodyMessages.Realm realm) {
+        return switch (realm) {
+            case WANDERING_QI -> "游炁";
+            case TRUE_QI -> "真元";
+            case ESSENCE_TRANSFORMATION -> "化元";
+            case ESSENCE_CONDENSATION -> "凝元";
+            case HEAVENLY_PATTERN -> "天纹";
+            case VOID_TRANSFORMATION -> "化虚";
+            default -> "未定";
+        };
     }
 
     private static void initializeContent() {

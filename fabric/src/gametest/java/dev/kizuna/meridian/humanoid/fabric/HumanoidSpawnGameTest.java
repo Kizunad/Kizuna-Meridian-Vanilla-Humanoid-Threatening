@@ -401,7 +401,7 @@ public final class HumanoidSpawnGameTest {
         var output = new RecordedOutput();
         context.assertTrue(run(source(context).withSource(output), BODY_STATUS + mob.getStringUUID()) == 1,
                 "body status 未找到已生成身体");
-        context.assertTrue(output.messages.stream().anyMatch(message -> message.contains("档位=" + variant.name())),
+        context.assertTrue(output.messages.stream().anyMatch(message -> message.contains("境界=" + HumanoidFabric.realmName(snapshot.getRealm()))),
                 "body status 档位反馈错误");
         var known = TechniqueFabric.service().known(mob.getUUID()).stream()
                 .map(entry -> entry.technique().getId())
