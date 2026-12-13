@@ -541,7 +541,7 @@ public final class HumanoidFabric implements ModInitializer {
     static String realmName(BodyMessages.Realm realm) {
         return switch (realm) {
             case WANDERING_QI -> "游炁";
-            case TRUE_QI -> "真元";
+            case TRUE_QI -> "真炁";
             case ESSENCE_TRANSFORMATION -> "化元";
             case ESSENCE_CONDENSATION -> "凝元";
             case HEAVENLY_PATTERN -> "天纹";
