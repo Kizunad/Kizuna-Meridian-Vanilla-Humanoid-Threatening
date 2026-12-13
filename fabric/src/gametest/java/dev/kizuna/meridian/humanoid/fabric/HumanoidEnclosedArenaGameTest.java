@@ -31,6 +31,8 @@ import org.slf4j.LoggerFactory;
 public final class HumanoidEnclosedArenaGameTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("meridian_humanoid_arena");
     private static final String STRUCTURE = "meridian_humanoid_test:crowd";
+    /** 卖货郎的用例关掉出生外卷：真炁商人按 UUID 有时会多学破门卷，先出斧式，测不到腿法反击。 */
+    private static final String PEDDLER_ENVIRONMENT = "meridian_humanoid_test:peddler_arena";
     private static final int EDGE = 9;
     private static final int CEILING = 6;
     private static final int OBSERVATION_TICKS = 1200;
@@ -63,22 +65,22 @@ public final class HumanoidEnclosedArenaGameTest {
         duel(context, HumanoidTier.WANDERING_QI);
     }
 
-    @GameTest(maxTicks = TIMEOUT, structure = STRUCTURE)
+    @GameTest(maxTicks = TIMEOUT, structure = STRUCTURE, environment = PEDDLER_ENVIRONMENT)
     public void wanderingPeddlerDefendsInCorner(GameTestHelper context) {
         peddler(context, HumanoidTier.WANDERING_QI, Expectation.PEDDLER_DEFENDS);
     }
 
-    @GameTest(maxTicks = TIMEOUT, structure = STRUCTURE)
+    @GameTest(maxTicks = TIMEOUT, structure = STRUCTURE, environment = PEDDLER_ENVIRONMENT)
     public void trueQiPeddlerDefendsInCorner(GameTestHelper context) {
         peddler(context, HumanoidTier.TRUE_QI, Expectation.PEDDLER_DEFENDS);
     }
 
-    @GameTest(maxTicks = TIMEOUT, structure = STRUCTURE)
+    @GameTest(maxTicks = TIMEOUT, structure = STRUCTURE, environment = PEDDLER_ENVIRONMENT)
     public void wanderingPeddlerHitsMortalPursuer(GameTestHelper context) {
         peddler(context, HumanoidTier.WANDERING_QI, Expectation.PEDDLER_HITS);
     }
 
-    @GameTest(maxTicks = TIMEOUT, structure = STRUCTURE)
+    @GameTest(maxTicks = TIMEOUT, structure = STRUCTURE, environment = PEDDLER_ENVIRONMENT)
     public void trueQiPeddlerHitsMortalPursuer(GameTestHelper context) {
         peddler(context, HumanoidTier.TRUE_QI, Expectation.PEDDLER_HITS);
     }

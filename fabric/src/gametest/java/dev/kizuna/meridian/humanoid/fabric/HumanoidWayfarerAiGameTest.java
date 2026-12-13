@@ -35,6 +35,8 @@ public final class HumanoidWayfarerAiGameTest {
     private static final double MEDIUM = 12;
     private static final double CLOSE = 2;
     private static final double APPROACH_SPEED = -0.1;
+    /** 一刻走十格：被掀飞的目标才会这么快，折成每秒远超选式收的上限。 */
+    private static final double FLUNG_PER_TICK = 10;
     private static final int WALL_Z = 8;
     private static final int WALL_HEIGHT = 3;
     private static final int REPEATER_CHAIN_TICK = 84;
@@ -90,6 +92,19 @@ public final class HumanoidWayfarerAiGameTest {
         context.assertTrue(approaching.speedMetersPerSecond() > 0, "目标速度没有回传");
         target.setDeltaMovement(new Vec3(0, 0, -APPROACH_SPEED));
         context.assertTrue(!HumanoidWayfarerFacts.read(mob, target).approaching(), "离开的目标误报逼近");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT, structure = STRUCTURE)
+    public void flungTargetSpeedIsCappedForTheSelector(GameTestHelper context) {
+        // 目标被掀飞、一刻走十格：报给选式的速度封顶，选式照常收，不再整个拒掉。
+        Pillager mob = pillager(context, HumanoidTier.TRUE_QI);
+        Cow target = target(context, mob, MEDIUM);
+        target.setDeltaMovement(new Vec3(FLUNG_PER_TICK, 0, 0));
+        var facts = HumanoidWayfarerFacts.read(mob, target);
+        context.assertTrue(facts.speedMetersPerSecond() == HumanoidWayfarerFacts.MAX_REPORTED_SPEED,
+                "被掀飞的目标速度没有封顶：" + facts.speedMetersPerSecond());
+        context.assertTrue(HumanoidWayfarerFacts.context(mob, facts) != null, "封顶以后选式情境仍然建不起来");
         context.succeed();
     }
 

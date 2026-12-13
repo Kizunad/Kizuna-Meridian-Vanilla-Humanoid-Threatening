@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.fabric;
 import dev.kizuna.meridian.humanoid.server.GuardResponse;
 import dev.kizuna.meridian.humanoid.server.HumanoidBrainConfig;
 import dev.kizuna.meridian.humanoid.server.HumanoidTier;
+import dev.kizuna.meridian.humanoid.server.VolumePool;
 import dev.kizuna.meridian.humanoid.server.VolumeTable;
 
 import java.util.EnumMap;
@@ -66,6 +67,15 @@ final class HumanoidBrainTestConfigs {
         HumanoidBrainConfig original = previous;
         disableAutomaticGuard();
         previous = original;
+    }
+
+    static void withoutVolumePool() {
+        // 出生外卷按实体 UUID 分桶，每次跑都换一批；关掉以后各物种只学自己学卷表里的卷，结果不随 UUID 变。
+        HumanoidBrainConfig current = HumanoidBrain.config();
+        previous = current;
+        HumanoidBrain.configure(new HumanoidBrainConfig(current.schedule(), current.threat(), current.assessment(),
+                current.response(), current.volumes(), current.concurrency(), current.villager(),
+                VolumePool.DISABLED));
     }
 
     static void disableAutomaticGuard() {

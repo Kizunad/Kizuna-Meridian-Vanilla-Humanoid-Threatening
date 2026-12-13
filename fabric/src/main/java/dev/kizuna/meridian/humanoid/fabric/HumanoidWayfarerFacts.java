@@ -12,6 +12,11 @@ final class HumanoidWayfarerFacts {
     static final double NEAR_DISTANCE = 8;
     static final double MEDIUM_DISTANCE = 16;
     private static final double TICKS_PER_SECOND = 20;
+    /**
+     * 功法选式收的目标速度上限（米每秒）。被掀飞、被推出去的目标一刻能走好几格，
+     * 原样报上去会让选式整个拒收，这里先封顶：快到这个份上，多快都一样是「快」。
+     */
+    static final double MAX_REPORTED_SPEED = 100;
     private static final double FAN_HALF_ANGLE_DEGREES = 45;
     private static final double FAN_COSINE = Math.cos(Math.toRadians(FAN_HALF_ANGLE_DEGREES));
 
@@ -35,7 +40,8 @@ final class HumanoidWayfarerFacts {
         Vec3 offset = target.position().subtract(mob.position()).multiply(1, 0, 1);
         Vec3 velocity = target.getDeltaMovement();
         Vec3 relative = velocity.subtract(mob.getDeltaMovement()).multiply(1, 0, 1);
-        double speed = velocity.horizontalDistance() * TICKS_PER_SECOND;
+        double observed = velocity.horizontalDistance() * TICKS_PER_SECOND;
+        double speed = Double.isFinite(observed) ? Math.min(observed, MAX_REPORTED_SPEED) : 0;
         var visibility = mob.hasLineOfSight(target)
                 ? TechniqueSelector.Visibility.VISIBLE : TechniqueSelector.Visibility.HIDDEN;
         var approach = offset.dot(relative) < 0

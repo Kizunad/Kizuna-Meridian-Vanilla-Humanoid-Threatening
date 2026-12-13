@@ -38,7 +38,8 @@ public final class HumanoidBrainTestEnvironments implements ModInitializer {
         WAYFARER_SHOOTING_WINDOW("wayfarer_shooting_window"),
         DISABLE_AUTOMATIC_GUARD("disable_automatic_guard"),
         VINDICATOR_WAYFARER("vindicator_wayfarer"),
-        VINDICATOR_TIMING("vindicator_timing");
+        VINDICATOR_TIMING("vindicator_timing"),
+        WITHOUT_VOLUME_POOL("without_volume_pool");
 
         private final String path;
         private final MapCodec<VolumesEnvironment> codec;
@@ -68,6 +69,7 @@ public final class HumanoidBrainTestEnvironments implements ModInitializer {
                                 new VolumeTable.Grant("meridian_basic_techniques:charge_volume", 1)));
                 case DISABLE_AUTOMATIC_GUARD -> HumanoidBrainTestConfigs.disableAutomaticGuard();
                 case VINDICATOR_TIMING -> HumanoidBrainTestConfigs.timingDuel(HumanoidSpecies.VINDICATOR.entityId());
+                case WITHOUT_VOLUME_POOL -> HumanoidBrainTestConfigs.withoutVolumePool();
             }
         }
     }
