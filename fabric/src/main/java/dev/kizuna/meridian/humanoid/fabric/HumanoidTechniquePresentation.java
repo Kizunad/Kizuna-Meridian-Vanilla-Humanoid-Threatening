@@ -30,7 +30,8 @@ final class HumanoidTechniquePresentation {
         String castId = effect.getCastId();
         String id = presentation.getId();
         boolean stopping = presentation.getAction() == PresentationAction.STOP;
-        if (id.equals(GUARD)) {
+        var ownGuard = HumanTechniqueAnimations.ownGuard(id);
+        if (id.equals(GUARD) || ownGuard.isPresent()) {
             if (stopping) {
                 var current = guardFor(castId);
                 if (current != null) {
@@ -38,7 +39,7 @@ final class HumanoidTechniquePresentation {
                 }
             } else {
                 clearGuard();
-                guard = new HumanoidGuardAnimation(entity, castId, playback(entity, effect));
+                guard = new HumanoidGuardAnimation(entity, castId, playback(entity, effect), ownGuard.orElse(null));
             }
             return;
         }
