@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.fabric;
 import dev.kizuna.meridian.core.BodySnapshot;
 import dev.kizuna.meridian.human.protocol.pb.ControlMessages.ControlRequest;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueExploitScope;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BindingOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Hand;
@@ -43,7 +44,9 @@ final class HumanoidPlayerTechniques {
                 Math.min(1, body.partHpRatio()), HumanoidFighters.qiRatio(body), player.distanceTo(target),
                 TechniqueSelector.TargetState.ENGAGED, HumanoidFighters.unhurtLegForceNewtons(body),
                 TechniqueWeaponLengths.of(player.getMainHandItem()));
-        var combat = new TechniqueSelector.CombatContext(Set.of(), progress, Optional.of(target(player, target)));
+        // 对手此刻身上的东西：和生物挑式同一个算法，接续成立的式分数高。
+        var combat = new TechniqueSelector.CombatContext(Set.of(), progress, Optional.of(target(player, target)),
+                Optional.of(TechniqueExploitScope.read(target)));
         var context = new TechniqueSelector.Context(registry, situation, availability, combat);
         long seed = player.getUUID().getLeastSignificantBits() ^ input.getSequence();
         return TechniqueSelector.choose(context, input.getKnownList(), new Random(seed));

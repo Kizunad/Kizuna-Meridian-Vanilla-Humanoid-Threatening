@@ -8,6 +8,7 @@ import dev.kizuna.meridian.humanoid.server.Fighter.Means;
 import dev.kizuna.meridian.humanoid.server.Repertoire;
 import dev.kizuna.meridian.humanoid.server.StrikeGeometry;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueExploitScope;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLeaps;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
@@ -278,7 +279,9 @@ final class HumanoidRepertoires {
         Set<TechniqueSelector.CombatFact> facts = opponent.map(target -> facts(mob, target))
                 .orElse(Set.of());
         var ranged = source.target().map(target -> HumanoidWayfarerFacts.context(mob, target));
-        var combat = new TechniqueSelector.CombatContext(facts, source.progress(), ranged);
+        // 对手此刻身上的东西，和结算读的是同一份：腿伤了就偏向吃腿伤的式（接续）。
+        var exposed = opponent.map(target -> TechniqueExploitScope.read(target.entity()));
+        var combat = new TechniqueSelector.CombatContext(facts, source.progress(), ranged, exposed);
         return new TechniqueSelector.Context(source.registry(), situation, availability, combat);
     }
 
