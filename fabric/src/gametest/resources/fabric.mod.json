@@ -25,6 +25,7 @@
       "dev.kizuna.meridian.humanoid.fabric.BirthVolumeGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidBrainGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidPeddlerGameTest",
+      "dev.kizuna.meridian.humanoid.fabric.HumanoidPeddlerTwistGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidLimbStrikeGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidTierTagGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidDutyGameTest",

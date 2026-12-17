@@ -507,12 +507,13 @@ final class HumanoidRepertoires {
     }
 
     private static Kind kind(TechniqueDefinition definition, TechniqueForecasts.FirstHit hit) {
-        // 最早那一刻有腿的打击就算腿法。
+        // 最早那一刻有腿的打击就算腿法：腿击，或者选了腿的肢击（千里腿整本已换成肢击）。
         if (!hit.close()) {
             return Kind.RANGED;
         }
         boolean kick = definition.getEffectsList().stream()
-                .anyMatch(effect -> effect.hasLegStrike() && effect.getAtMillis() == hit.millis());
+                .anyMatch(effect -> (effect.hasLegStrike() || effect.getLimbStrike().hasLeg())
+                        && effect.getAtMillis() == hit.millis());
         return kick ? Kind.KICK : Kind.CLOSE;
     }
 

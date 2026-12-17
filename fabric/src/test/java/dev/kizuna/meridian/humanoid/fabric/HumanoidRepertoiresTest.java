@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.humanoid.fabric;
 
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Grapple;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LegSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LegStrike;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LimbStrike;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.PresentationEffect;
@@ -38,6 +39,12 @@ public final class HumanoidRepertoiresTest {
         assertEquals(Optional.of(new HumanoidRepertoires.FirstStrike(HIT_MILLIS, KICK_REACH,
                         HumanoidRepertoires.Kind.KICK, Optional.empty())),
                 HumanoidRepertoires.firstStrike(definition(kick)));
+        // 选了腿的肢击也是腿法（千里腿整本从腿击换成了肢击，起脚距离不能变）。
+        var limbKick = effect().setLimbStrike(LimbStrike.newBuilder().setDistance(meters(KICK_REACH))
+                .setLeg(LegSelection.FRONT_LEG)).build();
+        assertEquals(Optional.of(new HumanoidRepertoires.FirstStrike(HIT_MILLIS, KICK_REACH,
+                        HumanoidRepertoires.Kind.KICK, Optional.empty())),
+                HumanoidRepertoires.firstStrike(definition(limbKick)));
     }
 
     @Test

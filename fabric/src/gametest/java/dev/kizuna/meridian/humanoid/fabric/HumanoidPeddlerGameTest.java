@@ -518,7 +518,7 @@ public final class HumanoidPeddlerGameTest {
         return trader;
     }
 
-    private static WanderingTrader kicker(GameTestHelper context, HumanoidTier tier, int x, int z) {
+    static WanderingTrader kicker(GameTestHelper context, HumanoidTier tier, int x, int z) {
         // 随机出生的身体偶尔一条足经都没开，防守腿法全绑不上；腿法只要一条足经，夹具开一条再填满真元。
         WanderingTrader trader = trader(context, tier, x, z);
         var opened = snapshot(trader).toBuilder();
@@ -584,7 +584,7 @@ public final class HumanoidPeddlerGameTest {
         return BodyProtobuf.fromMessage(snapshot(trader));
     }
 
-    private static BodyMessages.BodySnapshot snapshot(WanderingTrader trader) {
+    static BodyMessages.BodySnapshot snapshot(WanderingTrader trader) {
         // 查询实体当前权威快照。
         return ((HumanoidEntityAccess) trader).meridian$humanoidBody().snapshot();
     }
