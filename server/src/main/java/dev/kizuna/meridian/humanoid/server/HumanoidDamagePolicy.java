@@ -3,10 +3,12 @@ package dev.kizuna.meridian.humanoid.server;
 import dev.kizuna.meridian.human.server.HumanDamage;
 import dev.kizuna.meridian.protocol.HealthProtobuf;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot;
+import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageContext;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageResolution;
 import dev.kizuna.meridian.server.BodyDamageHandler;
 
 import java.util.Objects;
+import java.util.function.BiFunction;
 
 /** 按物种死亡规则选择伤害裁定：损伤分配都走 Human 人体规则，永不死亡的物种只去掉致死结论。 */
 public final class HumanoidDamagePolicy {
@@ -20,21 +22,36 @@ public final class HumanoidDamagePolicy {
         var human = new HumanDamage(species.entityId());
         var verdict = species.bodyRules().death();
         if (verdict != null) {
-            return payload -> {
-                var prior = HealthProtobuf.decodeContext(payload).getBody();
-                var result = HealthProtobuf.decodeResolution(human.resolve(payload));
-                var wounded = wounded(prior, result);
-                var decision = result.toBuilder().setLethal(verdict.lethal(wounded, result)).build();
-                return HealthProtobuf.encodeResolution(decision);
-            };
+            return new Decided(human, (context, result) -> {
+                var wounded = wounded(context.getBody(), result);
+                return result.toBuilder().setLethal(verdict.lethal(wounded, result)).build();
+            });
         }
         HumanoidDeathRule rule = species.definition()
                 .map(HumanoidSpeciesDefinition::deathRule)
                 .orElse(HumanoidDeathRule.HUMAN);
         if (rule == HumanoidDeathRule.NEVER) {
-            return context -> survive(human.resolve(context));
+            return new Decided(human, (context, result) -> survive(result));
         }
         return human;
+    }
+
+    /**
+     * 先按人体规则分配损伤，再由物种改判致死。字节入口解码一次上下文、编码一次结果；
+     * 对象入口直接拿核心给的上下文，不编不解（结果由核心校验）。两条入口算的是同一个函数。
+     */
+    private record Decided(HumanDamage human,
+                           BiFunction<DamageContext, DamageResolution, DamageResolution> decide)
+            implements BodyDamageHandler {
+        @Override
+        public byte[] resolve(byte[] payload) {
+            return HealthProtobuf.encodeResolution(resolve(HealthProtobuf.decodeContext(payload)));
+        }
+
+        @Override
+        public DamageResolution resolve(DamageContext context) {
+            return decide.apply(context, human.resolve(context));
+        }
     }
 
     private static BodySnapshot wounded(BodySnapshot prior, DamageResolution resolution) {
@@ -60,11 +77,13 @@ public final class HumanoidDamagePolicy {
     }
 
     static byte[] survive(byte[] resolution) {
+        return HealthProtobuf.encodeResolution(survive(HealthProtobuf.decodeResolution(resolution)));
+    }
+
+    static DamageResolution survive(DamageResolution decided) {
         // 剂量、蔓延与各目标损失原样保留，只把致死改为否。
-        DamageResolution decided = HealthProtobuf.decodeResolution(resolution);
-        DamageResolution kept = decided.toBuilder()
+        return decided.toBuilder()
                 .setLethal(false /* lethal */)
                 .build();
-        return HealthProtobuf.encodeResolution(kept);
     }
 }
