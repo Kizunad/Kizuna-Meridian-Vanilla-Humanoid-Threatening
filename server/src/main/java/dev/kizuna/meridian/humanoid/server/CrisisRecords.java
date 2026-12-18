@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.humanoid.server;
 
 import com.google.protobuf.Any;
+import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import dev.kizuna.meridian.humanoid.protocol.pb.CrisisMessages.CrisisRecord;
 import dev.kizuna.meridian.humanoid.protocol.pb.CrisisMessages.Feud;
@@ -31,12 +32,24 @@ public final class CrisisRecords {
         if (stored == null) {
             return empty();
         }
-        CrisisRecord record;
         try {
-            record = stored.unpack(CrisisRecord.class);
-        } catch (InvalidProtocolBufferException invalid) {
-            throw new IllegalArgumentException(HumanoidErrors.CRISIS_RECORD + ": 解不开", invalid);
+            return checked(stored.unpack(CrisisRecord.class));
+        } catch (InvalidProtocolBufferException broken) {
+            throw new IllegalArgumentException(HumanoidErrors.CRISIS_RECORD + ": 解不开", broken);
         }
+    }
+
+    public static CrisisRecord parse(ByteString saved) {
+        // 没写进身体、先跟着玩家存档走的那一份；和身体里的一样核对。
+        try {
+            return checked(CrisisRecord.parseFrom(saved));
+        } catch (InvalidProtocolBufferException broken) {
+            throw new IllegalArgumentException(HumanoidErrors.CRISIS_RECORD + ": 解不开", broken);
+        }
+    }
+
+    private static CrisisRecord checked(CrisisRecord record) {
+        // 内容不合规按存档损坏报错。
         validate(record);
         return record;
     }

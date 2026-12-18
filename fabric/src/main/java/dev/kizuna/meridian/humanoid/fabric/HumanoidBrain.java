@@ -182,8 +182,8 @@ public final class HumanoidBrain {
         if (CrisisRaiders.sent(mob)) {
             return CrisisRaiders.quarry(mob);
         }
-        if (HumanoidApproaches.onTheWay(mob)) {
-            // 走来路上的来客谁也不打，到了以后由发起方决定。
+        if (HumanoidApproaches.onTheWay(mob) || HumanoidTravels.travelling(mob)) {
+            // 走来路上的来客、沿路走过的过路人谁也不打，要打由发起方接管。
             return Optional.empty();
         }
         return HumanoidThreats.choose(mob, config.threat(), mind.opponent());

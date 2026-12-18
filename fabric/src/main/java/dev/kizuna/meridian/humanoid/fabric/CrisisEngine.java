@@ -1,5 +1,7 @@
 package dev.kizuna.meridian.humanoid.fabric;
 
+import com.google.protobuf.ByteString;
+import com.mojang.serialization.Codec;
 import dev.kizuna.meridian.humanoid.protocol.pb.CrisisMessages.CrisisRecord;
 import dev.kizuna.meridian.humanoid.protocol.pb.CrisisMessages.Pending;
 import dev.kizuna.meridian.humanoid.server.CrisisArrival;
@@ -14,6 +16,7 @@ import dev.kizuna.meridian.protocol.pb.BodyMessages;
 import dev.kizuna.meridian.origin.fabric.Origin;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot;
 import dev.kizuna.meridian.technique.server.TechniqueService;
+import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -22,8 +25,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
-import net.minecraft.server.MinecraftServer;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
@@ -47,8 +53,13 @@ final class CrisisEngine {
     private final Map<UUID, List<CrisisFeuds.Entry>> feuds = new HashMap<>();
     private final Map<UUID, Set<String>> knownVolumes = new HashMap<>();
     private final Set<UUID> dirty = new HashSet<>();
-    /** 下线那一刻没写进身体的记录，按玩家留到下次进服；服务器关掉就没了，和原来一样。 */
-    private final Map<UUID, CrisisRecord> unsaved = new HashMap<>();
+    /** 没写进身体的记录（人死了还没重生、宿主暂停）先跟着玩家存档走，写进去了就去掉；关服重开也在。 */
+    private static final AttachmentType<ByteString> UNWRITTEN = AttachmentRegistry.create(
+            Identifier.parse("meridian_humanoid:crisis_unwritten"), builder -> builder.persistent(
+                    Codec.BYTE_BUFFER.xmap(ByteString::copyFrom, bytes -> ByteBuffer.wrap(bytes.toByteArray())))
+                    .copyOnDeath());
+    /** 上次写身体被拒的原因；同一个原因接着被拒不再记日志，写进去了就清掉。 */
+    private final Map<UUID, String> refusals = new HashMap<>();
     private final CrisisArrivals arrivals;
     private final CrisisEndings endings;
     private final CrisisOmens omens;
@@ -171,12 +182,23 @@ final class CrisisEngine {
     }
 
     boolean challenge(ServerPlayer player, String party, Mob opponent) {
-        // 已经赴约的单人头目占同一个场位；主动挑战不等待行路脚程。
+        // 单人的挑战一律按真炁档记，和原来一样。
+        return challenge(player, party, List.of(opponent), HumanoidTier.TRUE_QI);
+    }
+
+    boolean challenge(ServerPlayer player, String party, List<? extends Mob> opponents) {
+        // 一伙人按头目自己的档记；身体还读不到档的当场收不了。
+        return !opponents.isEmpty() && HumanoidTiers.of(opponents.getFirst())
+                .filter(tier -> challenge(player, party, opponents, tier)).isPresent();
+    }
+
+    private boolean challenge(ServerPlayer player, String party, List<? extends Mob> opponents, HumanoidTier tier) {
+        // 已经赴约的人占同一个场位；主动挑战不等待行路脚程。
         var record = records.get(player.getUUID());
         if (record == null || !CrisisOutcome.roadMayBorrow(record) || nextRaid(player, record).isPresent()
-                || player.level().dimension() != Level.OVERWORLD || opponent.level() != player.level()
-                || !player.isAlive() || player.isSpectator() || !opponent.isAlive() || CrisisRaiders.sent(opponent)
-                || !CrisisFabric.parties().containsKey(party)) {
+                || player.level().dimension() != Level.OVERWORLD || !player.isAlive() || player.isSpectator()
+                || !CrisisFabric.parties().containsKey(party) || opponents.stream().anyMatch(opponent ->
+                        opponent.level() != player.level() || !opponent.isAlive() || CrisisRaiders.sent(opponent))) {
             return false;
         }
         long ticket = Math.incrementExact(record.getRoadRequest());
@@ -188,15 +210,18 @@ final class CrisisEngine {
                 .setStrikeAt(now)
                 .build();
         var scheduled = CrisisOutcome.yieldTo(record, pending).setRoadRequest(ticket).build();
-        var ids = List.of(opponent.getUUID());
-        var species = BuiltInRegistries.ENTITY_TYPE.getKey(opponent.getType());
-        var shown = new CrisisArrival.Leader(opponent.getUUID(), species.toString(), HumanoidTier.TRUE_QI,
-                CrisisVolumes.known(opponent.getUUID()), false /* grudge */);
+        Mob leader = opponents.getFirst();
+        var ids = opponents.stream().map(Mob::getUUID).toList();
+        var species = BuiltInRegistries.ENTITY_TYPE.getKey(leader.getType());
+        var shown = new CrisisArrival.Leader(leader.getUUID(), species.toString(), tier,
+                CrisisVolumes.known(leader.getUUID()), false /* grudge */);
         var arrived = CrisisArrival.arrived(scheduled, shown, ids);
         CrisisRaiders.track(player.getUUID(), ids);
-        opponent.addTag(CrisisArrivals.RAIDER_TAG);
-        opponent.setNoAi(false /* noAi */);
-        opponent.setTarget(player);
+        for (Mob opponent : opponents) {
+            opponent.addTag(CrisisArrivals.RAIDER_TAG);
+            opponent.setNoAi(false /* noAi */);
+            opponent.setTarget(player);
+        }
         return update(player, ignored -> arrived);
     }
 
@@ -366,12 +391,12 @@ final class CrisisEngine {
             return;
         }
         try {
-            // 上次下线没写回的记录比身体里的新，先用它，接上后马上写回。
-            CrisisRecord unwritten = unsaved.remove(id);
-            CrisisRecord record = unwritten != null ? unwritten : CrisisRecords.read(body.get());
+            // 上次没写回的记录比身体里的新，先用它，接上后马上写回。
+            CrisisRecord written = CrisisRecords.read(body.get());
+            CrisisRecord record = unwritten(player, written).orElse(written);
             var migrated = RetiredRaids.restore(player, record, endings, rules.genericParty());
             records.put(id, migrated);
-            if (migrated != record || unwritten != null) {
+            if (migrated != written) {
                 flush(player);
             }
             knownVolumes.put(id, Set.copyOf(CrisisVolumes.known(id)));
@@ -379,6 +404,12 @@ final class CrisisEngine {
             broken.add(id);
             LOGGER.error("玩家 {} 的招敌记录损坏，本次在线不排招敌", player.getScoreboardName(), corrupt);
         }
+    }
+
+    private static Optional<CrisisRecord> unwritten(ServerPlayer player, CrisisRecord written) {
+        // 玩家存档里留着的那一份；在线时间比身体里的还少就是旧的，不用。
+        return Optional.ofNullable(player.getAttached(UNWRITTEN)).map(CrisisRecords::parse)
+                .filter(kept -> kept.getOnlineTicks() >= written.getOnlineTicks());
     }
 
     Optional<CrisisRecord> record(ServerPlayer player) {
@@ -398,24 +429,41 @@ final class CrisisEngine {
     }
 
     boolean flush(ServerPlayer player) {
-        // 现读一次身体拿修订号再写；这一刻读不到或宿主拒绝就等下次，内存里的记录不丢。返回这次写进去没有。
+        // 现读一次身体拿修订号再写；这一刻读不到、人死了还没重生、宿主拒绝，都留在玩家存档里等下次。
+        // 返回这次写进去没有。
         CrisisRecord record = records.get(player.getUUID());
         Optional<BodySnapshot> body = bodies.read(player);
         if (record == null) {
             return true;
         }
-        if (body.isEmpty()) {
-            dirty.add(player.getUUID());
+        if (body.isEmpty() || body.get().getVitality().getDead()) {
+            keep(player, record);
             return false;
         }
         try {
             bodies.write(player, body.get(), record);
+            refusals.remove(player.getUUID());
+            player.removeAttached(UNWRITTEN);
             return true;
         } catch (IllegalStateException rejected) {
-            dirty.add(player.getUUID());
-            LOGGER.warn("玩家 {} 的招敌记录这次没写进身体，下次再写", player.getScoreboardName(), rejected);
+            keep(player, record);
+            String reason = String.valueOf(rejected.getMessage());
+            if (!reason.equals(refusals.put(player.getUUID(), reason))) {
+                LOGGER.warn("玩家 {} 的招敌记录这次没写进身体，下次再写：{}", player.getScoreboardName(), reason);
+            }
             return false;
         }
+    }
+
+    private void keep(ServerPlayer player, CrisisRecord record) {
+        // 这次没写进去：下一步再试，同时放进玩家存档，这时下线、关服都不丢。
+        dirty.add(player.getUUID());
+        player.setAttached(UNWRITTEN, record.toByteString());
+    }
+
+    Optional<String> refusal(ServerPlayer player) {
+        // 上次写身体被拒的原因；写进去了或没试过时为空。
+        return Optional.ofNullable(refusals.get(player.getUUID()));
     }
 
     void learned(UUID entity, List<TechniqueService.KnownEntry> known) {
@@ -443,15 +491,13 @@ final class CrisisEngine {
         records.computeIfPresent(id, (ignored, record) -> endings.leave(player, record));
         CrisisRaiders.release(id).forEach(raider -> CrisisRetreats.find(player.level().getServer(), raider)
                 .ifPresent(Mob::discard));
-        if (!flush(player) && records.containsKey(id)) {
-            // 这一刻身体读不到或宿主拒绝：记录留在内存，下次进服再写，不能跟着下线一起丢。
-            unsaved.put(id, records.get(id));
-        }
+        flush(player);
         records.remove(id);
         broken.remove(id);
         feuds.remove(id);
         knownVolumes.remove(id);
         dirty.remove(id);
+        refusals.remove(id);
         arrivals.forget(id);
         omens.forget(id);
     }
@@ -463,6 +509,7 @@ final class CrisisEngine {
         feuds.clear();
         knownVolumes.clear();
         dirty.clear();
+        refusals.clear();
         arrivals.clear();
         omens.clear();
         CrisisRaiders.clear();

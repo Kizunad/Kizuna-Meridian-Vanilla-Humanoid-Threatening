@@ -360,7 +360,7 @@ public final class HumanoidApproaches {
         return Optional.of(ground);
     }
 
-    private static boolean cliff(ServerLevel level, BlockPos ground) {
+    static boolean cliff(ServerLevel level, BlockPos ground) {
         // 四邻有一边往下空了 3 格以上就是悬崖边。
         for (Direction side : Direction.Plane.HORIZONTAL) {
             BlockPos next = ground.relative(side);
@@ -400,7 +400,7 @@ public final class HumanoidApproaches {
         return player.level().clip(sight).getType() == HitResult.Type.MISS;
     }
 
-    private static void reach(Mob guest, double farthest) {
+    static void reach(Mob guest, double farthest) {
         // 寻路能算到整段路程以外。
         var follow = guest.getAttribute(Attributes.FOLLOW_RANGE);
         if (follow != null) {

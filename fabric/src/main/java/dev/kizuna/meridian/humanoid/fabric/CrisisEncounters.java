@@ -62,6 +62,15 @@ public final class CrisisEncounters {
         return CrisisFabric.engine().challenge(player, party, opponent);
     }
 
+    /**
+     * 同上，但对方是一伙：都已经在场，第一个是头目，头目的档位照他自己的身体记。一个场位算一场，胜逃负看全伙。
+     * 有一个不在场、已经归别的来犯管，或场位被占，就一个也不收，返回 false。
+     */
+    public static boolean challenge(ServerPlayer player, String party,
+                                    java.util.List<? extends net.minecraft.world.entity.Mob> opponents) {
+        return CrisisFabric.engine().challenge(player, party, opponents);
+    }
+
     public static boolean feudUses(String key, String party) {
         return Origins.all().values().stream()
                 .flatMap(origin -> CrisisOrigins.entries(origin).stream())

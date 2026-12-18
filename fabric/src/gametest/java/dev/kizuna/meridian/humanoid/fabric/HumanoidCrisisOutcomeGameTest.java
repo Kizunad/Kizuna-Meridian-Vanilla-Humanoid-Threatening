@@ -22,6 +22,7 @@ import dev.kizuna.meridian.humanoid.protocol.pb.CrisisMessages.CrisisRecord;
 import dev.kizuna.meridian.humanoid.protocol.pb.CrisisMessages.Feud;
 import dev.kizuna.meridian.humanoid.protocol.pb.CrisisMessages.Grudge;
 import dev.kizuna.meridian.humanoid.protocol.pb.CrisisMessages.Pending;
+import dev.kizuna.meridian.humanoid.server.CrisisRecords;
 import dev.kizuna.meridian.humanoid.server.CrisisRules;
 import dev.kizuna.meridian.humanoid.server.CrisisSchedule;
 import dev.kizuna.meridian.humanoid.server.HumanoidSpecies;
@@ -33,6 +34,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -72,6 +74,11 @@ public final class HumanoidCrisisOutcomeGameTest {
     private static final double NEAR = 4;
     private static final double EPSILON = 1e-9;
     private static final int CORPSE_KILL_LANE = 14;
+    /** 躺够引擎走好几步的时间，原先每一步都会刷一次。 */
+    private static final int LYING_TICKS = 100;
+    private static final float DEADLY = 1_000;
+    private static final int BLOWS = 20;
+    private static final String SLAIN = "test:slain";
 
     @GameTest(maxTicks = TIMEOUT)
     public void lastStageLeaderDropsTheFoeVolumeAndEndsTheFeud(GameTestHelper context) {
@@ -213,6 +220,86 @@ public final class HumanoidCrisisOutcomeGameTest {
             check(context, !record(player).hasGrudge(), "追上打死以后仇还在");
             finish(context, fixture);
         });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void theDeadAreLeftAloneUntilTheyRespawn(GameTestHelper context) {
+        // 躺着的时候不往身体里写，也就没有被拒；点了重生，这一场的败局补写进身体。
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        slain(context, player, 15, () -> context.runAfterDelay(LYING_TICKS, () -> {
+            check(context, engine().refusal(player).isEmpty(), "躺着还在写：" + engine().refusal(player));
+            check(context, !settledOnce(written(player)), "死人的身体写进去了");
+            ServerPlayer again = respawn(context, player);
+            waitUntil(context, () -> settledOnce(written(again)), () -> {
+                check(context, engine().refusal(again).isEmpty(), "重生以后还被拒：" + engine().refusal(again));
+                finish(context, fixture);
+            });
+        }));
+    }
+
+    @GameTest(maxTicks = TIMEOUT, environment = "meridian_humanoid_test:crisis_restart")
+    public void lossSurvivesQuittingWhileDead(GameTestHelper context) {
+        // 死了不点重生就退出，服务器也关了：内存全没了，重开再进来，这一场还是输，不按逃了结；重生后补写进身体。
+        // 清内存会连累别的玩家，单独占一批。
+        CrisisTestPlayer first = CrisisTestPlayer.create(context);
+        slain(context, first.player(), 16, () -> {
+            first.close();
+            engine().clear();
+            context.runAfterDelay(RELOG_GAP_TICKS, () -> {
+                CrisisTestPlayer second = first.rejoin(context);
+                ServerPlayer back = second.player();
+                // 人还躺着，出身附属要等重生才读身体，这里只等招敌记录接上；了结没了结到重生以后再看。
+                waitUntil(context, () -> engine().record(back).isPresent(), () -> {
+                    ServerPlayer again = respawn(context, back);
+                    waitUntil(context, () -> attached(again) && settledOnce(written(again)), () -> {
+                        lost(context, written(again));
+                        finish(context, second);
+                    });
+                });
+            });
+        });
+    }
+
+    private static void slain(GameTestHelper context, ServerPlayer player, int lane, Runnable then) {
+        // 叫来头目，让它真的把人打死；这时败局只在内存里。
+        standApart(context, player, lane);
+        // 刚进服、客户端还没报加载完的那三秒里，原版不让玩家受伤。
+        waitUntil(context, () -> player.connection.hasClientLoaded() && attached(player)
+                && run(context, strikeCommand(player) + " " + PARTY) > 0, () -> {
+            Mob leader = raiders(context, player).getFirst();
+            CrisisEncounters.watch(player, SLAIN, HumanoidReceiptGameTest.watch(""));
+            player.setInvulnerable(false);
+            // 打在手脚上的一下再重也未必要命，打到死为止。
+            for (int blow = 0; blow < BLOWS && !CrisisGameTests.body(player).getVitality().getDead(); blow++) {
+                player.invulnerableTime = 0;
+                player.hurtServer(player.level(), leader.damageSources().mobAttack(leader), DEADLY);
+            }
+            check(context, CrisisGameTests.body(player).getVitality().getDead(), BLOWS + " 下都没打死");
+            lost(context, record(player));
+            then.run();
+        });
+    }
+
+    private static void lost(GameTestHelper context, CrisisRecord record) {
+        // 了结了一场，回执写的是输。
+        check(context, settledOnce(record) && record.getReceiptsOrThrow(SLAIN).getOutcome().equals("loss"),
+                "这一场没按输了结：" + record);
+    }
+
+    private static CrisisRecord written(ServerPlayer player) {
+        // 此刻写在身体里的那一份。
+        return CrisisRecords.read(CrisisGameTests.body(player));
+    }
+
+    private static ServerPlayer respawn(GameTestHelper context, ServerPlayer player) {
+        // 和真客户端一样发重生包，返回重生后的人。血条要等他走过第一刻才对上身体，这里只问身体。
+        player.connection.handleClientCommand(new ServerboundClientCommandPacket(
+                ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+        ServerPlayer again = player.connection.player;
+        check(context, again != player, "点了重生没换人，血 " + player.getHealth());
+        check(context, !CrisisGameTests.body(again).getVitality().getDead(), "重生以后身体还是死的");
+        return again;
     }
 
     @GameTest(maxTicks = TIMEOUT)

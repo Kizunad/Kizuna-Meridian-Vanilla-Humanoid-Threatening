@@ -51,6 +51,7 @@ public final class HumanoidVisitors {
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> GUESTS.clear());
         HumanoidApproaches.register();
+        HumanoidTravels.register();
     }
 
     public static Optional<Villager> arrive(ServerLevel level, BlockPos feet, UUID visit, Component name) {
@@ -198,8 +199,8 @@ public final class HumanoidVisitors {
         if (target == null || !guest.entityTags().contains(VISITOR)) {
             return true;
         }
-        if (HumanoidApproaches.onTheWay(guest)) {
-            // 走来路上的来客只接受清空目标。
+        if (HumanoidApproaches.onTheWay(guest) || HumanoidTravels.travelling(guest)) {
+            // 走来路上的来客、沿路走过的过路人只接受清空目标。
             return false;
         }
         for (String tag : guest.entityTags()) {
