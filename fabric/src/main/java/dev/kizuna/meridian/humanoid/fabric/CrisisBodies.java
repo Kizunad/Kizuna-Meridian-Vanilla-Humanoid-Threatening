@@ -8,7 +8,6 @@ import dev.kizuna.meridian.protocol.MeridianProtocol;
 import dev.kizuna.meridian.protocol.pb.ActivityHostMessages.ActivityHostRequest;
 import dev.kizuna.meridian.protocol.pb.ActivityMessages.BodyActivity;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot;
-import dev.kizuna.meridian.protocol.pb.HealthHostMessages.HealthHostRequest;
 import dev.kizuna.meridian.protocol.pb.HealthHostMessages.HealthHostResponse;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.BodyCommand;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestEnvelope;
@@ -39,18 +38,16 @@ final class CrisisBodies {
     }
 
     Optional<BodySnapshot> read(ServerPlayer player) {
-        // 身体还没建好、宿主暂停、宿主拒绝，都当成「这一刻读不到」，调用方过一会儿再来。
-        String requestId = UUID.randomUUID().toString();
-        byte[] payload = HealthHostProtobuf.encodeRequest(HealthHostRequest.newBuilder()
-                .setProtocolVersion(MeridianProtocol.VERSION)
-                .setRequestId(requestId)
-                .setSubjectId(player.getStringUUID())
-                .setInspect(true /* inspect */)
-                .build());
+        // 身体还没建好、宿主暂停、宿主拒绝，都当成「这一刻读不到」，调用方过一会儿再来。读身体走进程内 inspect，不过字节。
         for (BodyHealthHost host : healthHosts) {
-            HealthHostResponse response = HealthHostProtobuf.decodeResponse(host.exchange(payload));
-            if (response.getRequestId().equals(requestId) && !response.hasFailure() && response.hasBody()) {
-                return Optional.of(response.getBody());
+            Optional<BodySnapshot> body;
+            try {
+                body = host.inspect(player.getStringUUID());
+            } catch (BodyHealthHost.Rejected rejected) {
+                continue;
+            }
+            if (body.isPresent()) {
+                return body;
             }
         }
         return Optional.empty();

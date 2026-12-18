@@ -6,12 +6,14 @@ import dev.kizuna.meridian.protocol.HealthHostProtobuf;
 import dev.kizuna.meridian.protocol.MeridianProtocol;
 import dev.kizuna.meridian.protocol.pb.ActivityHostMessages.ActivityHostRequest;
 import dev.kizuna.meridian.protocol.pb.ActivityMessages.BodyActivity;
-import dev.kizuna.meridian.protocol.pb.HealthHostMessages.HealthHostRequest;
 import dev.kizuna.meridian.protocol.pb.HealthHostMessages.HealthHostResponse;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestFailure;
+import dev.kizuna.meridian.protocol.pb.BodyMessages;
 import dev.kizuna.meridian.server.BodyActivityHost;
+import dev.kizuna.meridian.server.BodyHealthHost;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /** 类人能力与附属进度入口，与健康宿主共用实体认领及唯一身体事务。 */
@@ -23,21 +25,20 @@ public final class HumanoidActivityHost implements BodyActivityHost {
         // 健康查询统一完成主线程、实体类型、读档状态、身体时钟和环境释放处理。
         DefinitionId source = new DefinitionId(callerId);
         ActivityHostRequest request = ActivityHostProtobuf.decodeRequest(payload);
-        var inspect = HealthHostRequest.newBuilder()
-                .setProtocolVersion(MeridianProtocol.VERSION)
-                .setRequestId(request.getRequestId())
-                .setSubjectId(request.getSubjectId())
-                .setInspect(true /* inspect */)
-                .build();
-        byte[] inspectedBytes = health.exchange(HealthHostProtobuf.encodeRequest(inspect));
-        HealthHostResponse inspected = HealthHostProtobuf.decodeResponse(inspectedBytes);
-        if (!inspected.hasBody()) {
-            return inspectedBytes;
-        }
         var response = HealthHostResponse.newBuilder()
                 .setProtocolVersion(MeridianProtocol.VERSION)
                 .setRequestId(request.getRequestId());
-        if (!request.getActivity().getBodyCommand().getBodyId().equals(inspected.getBody().getId())) {
+        // 读身体走进程内 inspect，不过字节；未绑定、拒绝的回包和原来走字节查询时一样。
+        Optional<BodyMessages.BodySnapshot> inspected;
+        try {
+            inspected = health.inspect(request.getSubjectId());
+        } catch (BodyHealthHost.Rejected rejected) {
+            return failure(response, rejected.code());
+        }
+        if (inspected.isEmpty()) {
+            return HealthHostProtobuf.encodeResponse(response.setUnbound(true /* unbound */).build());
+        }
+        if (!request.getActivity().getBodyCommand().getBodyId().equals(inspected.get().getId())) {
             return failure(response, FailureCode.ACCESS_DENIED);
         }
         BodyActivity activity = request.getActivity().getBodyCommand().getExecuteActivity();
