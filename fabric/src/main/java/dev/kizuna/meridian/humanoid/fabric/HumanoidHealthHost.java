@@ -118,8 +118,19 @@ public final class HumanoidHealthHost implements BodyHealthHost {
 
     @Override
     public byte[] exchange(byte[] payload) {
-        // 解析和线程检查都在宿主边界完成，客户端或异步线程不能创建身体；查询直接走 inspect 再编码。
-        HealthHostRequest request = HealthHostProtobuf.decodeRequest(payload);
+        // 字节入口：解码校验后走同一个对象入口，回包整份校验再编码。
+        return HealthHostProtobuf.encodeResponse(handleChecked(HealthHostProtobuf.decodeRequest(payload)));
+    }
+
+    @Override
+    public HealthHostResponse handle(HealthHostRequest request) {
+        // 对象入口：请求照字节入口校验；回去的身体是本宿主账本刚转出的不可变消息，不再整份校验和编码。
+        HealthHostProtobuf.checkRequest(request);
+        return handleChecked(request);
+    }
+
+    private HealthHostResponse handleChecked(HealthHostRequest request) {
+        // 线程检查在宿主边界完成，客户端或异步线程不能创建身体；查询直接走 inspect。
         HealthHostResponse.Builder response = HealthHostResponse.newBuilder()
                 .setProtocolVersion(1)
                 .setRequestId(request.getRequestId());
@@ -127,7 +138,7 @@ public final class HumanoidHealthHost implements BodyHealthHost {
         try {
             if (request.hasInspect()) {
                 return inspect(request.getSubjectId())
-                        .map(body -> HealthHostProtobuf.encodeResponse(response.setBody(body).build()))
+                        .map(body -> response.setBody(body).build())
                         .orElseGet(() -> unbound(response));
             }
             subject = subject(request.getSubjectId());
@@ -183,7 +194,7 @@ public final class HumanoidHealthHost implements BodyHealthHost {
         return HumanoidFabric.findEntity(entityId);
     }
 
-    private static byte[] handleBoundEntity(HealthHostRequest request, HealthHostResponse.Builder response,
+    private static HealthHostResponse handleBoundEntity(HealthHostRequest request, HealthHostResponse.Builder response,
                                             LivingEntity entity, HumanoidSpecies species) {
         // 绑定后先推进时间，再执行做功或健康效果（查询已走 inspect）；异常仍映射到公开失败码。
         try {
@@ -192,7 +203,7 @@ public final class HumanoidHealthHost implements BodyHealthHost {
             HumanoidFabric.enqueueRelease(entity, state.settle(now));
             if (request.hasExertion()) {
                 state.exert(request.getExertion(), now);
-                return HealthHostProtobuf.encodeResponse(response.setBody(state.snapshot()).build());
+                return response.setBody(state.snapshot()).build();
             }
             if (!request.hasEffect()) {
                 return failure(response, MeridianMessages.FailureCode.INVALID_REQUEST);
@@ -207,7 +218,7 @@ public final class HumanoidHealthHost implements BodyHealthHost {
             if (receipt.isPresent()) {
                 response.setHealth(receipt.get());
             }
-            return HealthHostProtobuf.encodeResponse(response.setBody(state.snapshot()).build());
+            return response.setBody(state.snapshot()).build();
         } catch (HumanoidBodyState.HumanoidHealthFailure rejected) {
             return failure(response, rejected.code());
         } catch (HumanoidEnvironmentClient.Unavailable unavailable) {
@@ -290,16 +301,17 @@ public final class HumanoidHealthHost implements BodyHealthHost {
         return created;
     }
 
-    private static byte[] unbound(HealthHostResponse.Builder response) {
+    private static HealthHostResponse unbound(HealthHostResponse.Builder response) {
         // 无活动世界、未认领或实体正文尚在读取时使用未绑定响应。
-        return HealthHostProtobuf.encodeResponse(response.setUnbound(true /* unbound */).build());
+        return response.setUnbound(true /* unbound */).build();
     }
 
-    private static byte[] failure(HealthHostResponse.Builder response, MeridianMessages.FailureCode code) {
+    private static HealthHostResponse failure(HealthHostResponse.Builder response,
+                                              MeridianMessages.FailureCode code) {
         // 失败保留公开失败枚举；不把异常堆栈或策略实现返回给伤害/治疗附属。
         MeridianMessages.RequestFailure failure = MeridianMessages.RequestFailure.newBuilder()
                 .setCode(code)
                 .build();
-        return HealthHostProtobuf.encodeResponse(response.setFailure(failure).build());
+        return response.setFailure(failure).build();
     }
 }
