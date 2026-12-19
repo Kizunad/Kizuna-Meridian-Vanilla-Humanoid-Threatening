@@ -16,7 +16,7 @@
 1. 坐在 `#meridian_humanoid:escapable_vehicles` 里的载具上（船、带箱船、竹筏、矿车）就下来。
 2. 每 `urgency.check_interval_ticks` 看一次，按实体编号错开。两次之间水平位移小于 `stuck.distance`，
    原版导航又说走不通（没有路、路到不了目标、或判了卡住），记一次失败；连续 `stuck.checks` 次才算卡住。
-   离目标不到 `stuck.close_enough` 格不算。判过「没卡住」或「拆不了」的，`stuck.cache_ticks` 内不再判。
+   离目标不到 `stuck.close_enough` 格、又看得见目标的不算；隔着墙贴着站的照样算卡住。判过「没卡住」或「拆不了」的，`stuck.cache_ticks` 内不再判。
    不自己寻路，只用原版导航的信号。
 3. 卡住先绕：朝目标方向左右各偏 `detour.angle_degrees`、远 `detour.distance` 格各取一点，让原版导航各试一次，能走通就走。
    看不见目标时，走到之前大脑不决策，免得半路被拉回对手那边（最多 100 tick；看见目标、又挨打、被定身、被捆住就立刻交还）；到了再朝目标走一次。

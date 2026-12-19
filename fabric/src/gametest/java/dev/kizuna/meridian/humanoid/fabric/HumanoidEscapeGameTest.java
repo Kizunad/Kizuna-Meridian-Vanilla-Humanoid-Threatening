@@ -192,6 +192,20 @@ public final class HumanoidEscapeGameTest {
     }
 
     @GameTest(structure = FIELD)
+    public void huggingTheWallWithinReachStillCountsAsStuck(GameTestHelper test) {
+        // 贴着墙站、离屋里的目标不到 stuck.close_enough 格：隔着墙打不着，照样得算卡住去绕，
+        // 不能因为离得近就当成到了。原版 AI 把卫道士推到墙边哪一格是随机的，这里直接放到最近那格。
+        Mob hunter = outsider(test, "hugging-vindicator", Blocks.STONE);
+        hunter.getNavigation().stop();
+        standAt(test, hunter, ROOM.west(2));
+        test.assertTrue(hunter.distanceTo(hunter.getTarget()) <= HumanoidEscape.config().closeEnough(),
+                "起点应在 close_enough 以内");
+        test.assertFalse(hunter.hasLineOfSight(hunter.getTarget()), "起点应隔着墙看不见目标");
+        detourOnce(test, hunter);
+        test.succeed();
+    }
+
+    @GameTest(structure = FIELD)
     public void breachSwitchOffOnlyDetours(GameTestHelper test) {
         Mob hunter = outsider(test, "switch-vindicator", Blocks.STONE);
         detourOnce(test, hunter);

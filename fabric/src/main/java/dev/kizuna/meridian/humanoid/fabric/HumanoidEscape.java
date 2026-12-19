@@ -256,7 +256,8 @@ public final class HumanoidEscape {
         Vec3 here = mob.position();
         Vec3 previous = watch.last;
         watch.last = here;
-        if (mob.distanceTo(goal) <= config.closeEnough() || previous == null
+        // 够得着要看得见：隔着一堵墙贴在两格内也打不着，不能当成已经到了，不然贴墙站着永远不算卡住。
+        if (reached(mob, goal) || previous == null
                 || horizontal(here.subtract(previous)) >= config.stuckDistance()) {
             watch.failures = 0;
             return;
@@ -353,6 +354,10 @@ public final class HumanoidEscape {
         if (!detoured || !startDetour(mob, goal, watch, now)) {
             watch.quietUntil = now + config.stuckCacheTicks();
         }
+    }
+
+    private static boolean reached(Mob mob, LivingEntity goal) {
+        return mob.distanceTo(goal) <= config.closeEnough() && mob.hasLineOfSight(goal);
     }
 
     private static boolean blocked(Mob mob, LivingEntity goal) {
