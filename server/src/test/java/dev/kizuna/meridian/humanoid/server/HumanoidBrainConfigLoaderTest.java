@@ -206,12 +206,26 @@ public class HumanoidBrainConfigLoaderTest {
         // 旧导出文件没有投掷最远距离：按默认十格运行并列入缺键清单；写了就用写的值，零拒绝。
         String line = "throw_distance = 10";
         String old = replace(line, "");
-        assertEquals(10, HumanoidBrainConfigLoader.parse(old).response().tactics().throwDistance(), TOLERANCE);
+        assertEquals(10, HumanoidBrainConfigLoader.parse(old).response().tactics().throwRange().maximum(), TOLERANCE);
         assertEquals(List.of("response.throw_distance"), HumanoidBrainConfigLoader.missingDefaultKeys(old));
         String custom = replace(line, "throw_distance = 8");
-        assertEquals(8, HumanoidBrainConfigLoader.parse(custom).response().tactics().throwDistance(), TOLERANCE);
+        assertEquals(8, HumanoidBrainConfigLoader.parse(custom).response().tactics().throwRange().maximum(), TOLERANCE);
         assertThrows(RuntimeException.class,
                 () -> HumanoidBrainConfigLoader.parse(replace(line, "throw_distance = 0")));
+    }
+
+    @Test
+    public void oldFileWithoutThrowMinimumRunsOnDefaultAndIsReported() {
+        // 旧导出文件没有投掷最近距离：按默认三格运行并列入缺键清单；写了就用写的值，零拒绝。
+        String line = "throw_minimum_distance = 3";
+        String old = replace(line, "");
+        assertEquals(3, HumanoidBrainConfigLoader.parse(old).response().tactics().throwRange().minimum(), TOLERANCE);
+        assertEquals(List.of("response.throw_minimum_distance"), HumanoidBrainConfigLoader.missingDefaultKeys(old));
+        String custom = replace(line, "throw_minimum_distance = 4");
+        assertEquals(4, HumanoidBrainConfigLoader.parse(custom).response().tactics().throwRange().minimum(),
+                TOLERANCE);
+        assertThrows(RuntimeException.class,
+                () -> HumanoidBrainConfigLoader.parse(replace(line, "throw_minimum_distance = 0")));
     }
 
     @Test

@@ -225,7 +225,7 @@ public final class HumanoidTechniqueGameTest {
         context.assertTrue(Math.abs(startDistance(mob, "knock") - (DEFAULT_STRIKE_START + AXE_LENGTH)) < REACH_EPSILON,
                 "拿铁斧时叩门的起手距离不是两格加斧长：" + startDistance(mob, "knock"));
         var relaxed = new TacticRules(tactics.reaction(), tactics.safeDistance(), tactics.corneredStandDistance(),
-                BEYOND_CATALOG_REACH, tactics.kickStartDistance(), tactics.throwDistance());
+                BEYOND_CATALOG_REACH, tactics.kickStartDistance(), tactics.throwRange());
         var response = new HumanoidBrainConfig.ResponseRules(relaxed, config.response().assaultStandOff(),
                 config.response().failureLimit(), config.response().failureBlockMillis(),
                 config.response().armoredChestArmor());

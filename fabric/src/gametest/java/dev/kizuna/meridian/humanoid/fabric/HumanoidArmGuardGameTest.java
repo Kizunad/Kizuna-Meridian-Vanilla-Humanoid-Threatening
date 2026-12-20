@@ -98,6 +98,7 @@ public final class HumanoidArmGuardGameTest {
         // 近身威胁一直不走：拿弩的守满一秒就收，同一个对手不再抽第二次；离开再来才重新抽。
         var scene = Scene.mortalTagged(context, EntityTypes.PILLAGER, LOW_ROLL);
         scene.mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.CROSSBOW));
+        Runnable unwatch = scene.trace();
         scene.melee(ENTER);
         scene.whenRaised(MORTAL_DELAY, () -> scene.after(RANGED_HOLD_TICKS - WARMUP_TICKS - 2, () -> {
             scene.holding();
@@ -111,6 +112,7 @@ public final class HumanoidArmGuardGameTest {
                         scene.position(ENTER);
                         scene.after(1, () -> {
                             scene.counts(2, 1);
+                            unwatch.run();
                             context.succeed();
                         });
                     });
@@ -326,6 +328,7 @@ public final class HumanoidArmGuardGameTest {
         private final Mob source;
         private final HumanoidBodyState body;
         private final Vec3 origin;
+        private final StringBuilder trace = new StringBuilder();
 
         Scene(GameTestHelper context, EntityType<? extends Mob> species, HumanoidTier tier, long roll) {
             this(context, species, tier, roll, BirthMode.SPECIFIED_TIER);
@@ -439,12 +442,28 @@ public final class HumanoidArmGuardGameTest {
             context.assertTrue(casts == requests, "正式请求应为 " + requests + " 实为 " + casts);
         }
 
+        Runnable trace() {
+            // 架势提早没了时，失败信息要看得出是威胁没了、挨了打还是施放被谁收掉；返回的用来停听施放事件。
+            Consumer<CastObserved> listener = event -> {
+                if (event.entityUuid().equals(mob.getUUID())) {
+                    trace.append("; 施放 ").append(event.outcome().toString().replace('\n', ' '));
+                }
+            };
+            var service = TechniqueFabric.service();
+            service.addCastListener(listener);
+            context.onEachTick(() -> trace.append("; ").append(context.getTick())
+                    .append(" hp=").append(mob.getHealth()).append(" hurt=").append(mob.hurtTime)
+                    .append(" 相距=").append(mob.distanceTo(source)).append(" 威胁在=").append(source.isAlive())
+                    .append(" 架=").append(service.activeGuard(mob.getUUID()).isPresent()));
+            return () -> service.removeCastListener(listener);
+        }
+
         void drain() {
             spend(body, available(body) * (1 - LOW_BALANCE));
         }
 
         void holding() {
-            context.assertTrue(TechniqueFabric.service().activeGuard(mob.getUUID()).isPresent(), "应已成架");
+            context.assertTrue(TechniqueFabric.service().activeGuard(mob.getUUID()).isPresent(), "应已成架" + trace);
         }
 
         void lowered() {

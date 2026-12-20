@@ -20,7 +20,7 @@ import net.minecraft.world.item.Items;
 /**
  * 撤退中的远程怪边退边射。撤退时大脑占着移动和朝向，原版的弓、弩、投药 Goal 要的是同一组控制，整段撤退都轮不到；
  * 所以由占着控制的一方接着拉弓、上弦、投药：脚下照旧沿退路走，临放手前几 tick 站住转身，放完接着退，
- * 退到安全距离以后站着照样射。伤害、弹道和手能不能用，都走生物自己的原版射击入口。
+ * 退到安全距离以后站着照样射。投药的女巫对敌时也归这里：贴脸先退开几格再投。伤害、弹道和手能不能用，都走生物自己的原版射击入口。
  */
 public final class HumanoidPartingShots {
     /** 拉满弓要的 tick，同原版骷髅。 */
@@ -43,6 +43,10 @@ public final class HumanoidPartingShots {
     private static final double MAXIMUM_RANGE = 20;
     /** 走回来时进到射程里这么多格再停，免得停在边上来回够不着。 */
     private static final double RETURN_MARGIN = 1;
+    /** 贴脸退开时比投掷最近距离多退这么多格：寻路差一格就算走到，只多退一格会停在线内。 */
+    private static final double CLOSE_MARGIN = 2;
+    /** 贴得太近、想退又退不开时，拖这么多 tick 就照投，不站着挨打。 */
+    private static final int CLOSE_PATIENCE = 40;
     private static final int UNSET = -1;
 
     private enum Weapon { BOW, CROSSBOW, THROWN, NONE }
@@ -51,6 +55,9 @@ public final class HumanoidPartingShots {
     /** 这个实体 tick 以前不射下一发；大脑中途交还控制再拿回来，不重新起算。 */
     private int readyAt = UNSET;
     private int settledAt = UNSET;
+    /** 对手贴在投掷最近距离以内、自己又能走的时候，连着退了多少 tick；出招、喝药、交还原版都会断开重数。 */
+    private int closeTicks;
+    private int closeAt = UNSET;
     private boolean drawing;
 
     HumanoidPartingShots(Mob mob) {
@@ -129,14 +136,44 @@ public final class HumanoidPartingShots {
 
     /** 投药瓶的撤退只拉开到瓶子泼得到的地方；别的怪照配置的安全距离。 */
     static TacticRules tactics(Mob mob, TacticRules rules) {
-        double reach = rules.throwDistance() - RETURN_MARGIN;
+        double reach = rules.throwRange().maximum() - RETURN_MARGIN;
         return weapon(mob) == Weapon.THROWN && reach > 0 && reach < rules.safeDistance()
                 ? rules.withSafeDistance(reach) : rules;
     }
 
+    private static TacticRules.ThrowRange throwRange() {
+        return HumanoidBrain.config().response().tactics().throwRange();
+    }
+
+    /** 女巫对敌、看得见对手时站的距离带：贴脸退开、远了走近，带里站着投；别的怪和看不见时为空，照旧交还原版。 */
+    static Optional<HumanoidMotion.Directive> spacing(Mob mob, LivingEntity opponent) {
+        if (weapon(mob) != Weapon.THROWN || !mob.getSensing().hasLineOfSight(opponent)) {
+            return Optional.empty();
+        }
+        return Optional.of(spacing());
+    }
+
+    /** 正守着上面那条距离带，对手也还活着、看得见、不是自己人：可以接着守。 */
+    static boolean keepsSpacing(Witch witch, HumanoidMind mind) {
+        return spaced(mind.directive()) && mind.opponent()
+                .filter(opponent -> opponent.isAlive() && !HumanoidWitchFacts.ally(witch, opponent))
+                .flatMap(opponent -> spacing(witch, opponent)).isPresent();
+    }
+
+    /** 眼下走的就是上面那条距离带。 */
+    static boolean spaced(HumanoidMotion.Directive directive) {
+        return directive.equals(spacing());
+    }
+
+    private static HumanoidMotion.Directive spacing() {
+        // 比投掷最近距离多退两格、比最远距离少一格，免得停在边上来回够不着。
+        double maximum = Math.max(0, throwRange().maximum() - RETURN_MARGIN);
+        return HumanoidMotion.Directive.holdRange(Math.min(throwRange().minimum() + CLOSE_MARGIN, maximum), maximum);
+    }
+
     private double range() {
         double maximum = weapon(mob) == Weapon.THROWN
-                ? HumanoidBrain.config().response().tactics().throwDistance() : MAXIMUM_RANGE;
+                ? throwRange().maximum() : MAXIMUM_RANGE;
         return Math.min(mob.getAttributeValue(Attributes.FOLLOW_RANGE), maximum);
     }
 
@@ -221,6 +258,9 @@ public final class HumanoidPartingShots {
         if (readyAt == UNSET) {
             readyAt = mob.tickCount + HumanoidTempo.attackInterval(mob, THROW_WINDUP);
         }
+        if (crowded(opponent)) {
+            return false;
+        }
         if (mob.tickCount < readyAt) {
             return mob.tickCount >= readyAt - TURN_TICKS;
         }
@@ -228,5 +268,16 @@ public final class HumanoidPartingShots {
         released();
         readyAt = mob.tickCount + HumanoidTempo.attackInterval(mob, THROW_INTERVAL);
         return true;
+    }
+
+    private boolean crowded(LivingEntity opponent) {
+        // 对手贴在投掷最近距离以内：先走开，拖太久还没走开就算了。
+        if (mob.distanceTo(opponent) >= throwRange().minimum()) {
+            closeTicks = 0;
+            return false;
+        }
+        closeTicks = mob.tickCount == closeAt + 1 ? closeTicks + 1 : 1;
+        closeAt = mob.tickCount;
+        return closeTicks <= CLOSE_PATIENCE;
     }
 }

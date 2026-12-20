@@ -193,7 +193,10 @@ public final class HumanoidBrain {
         // 女巫先处理行药诀；其他生物再找威胁，无威胁路径只查已有会话的恢复式。
         // followUp：这次是承接窗口刚打开补的决策，自己还在施放也照常选式。
         if (mob instanceof Witch witch && HumanoidWitchAi.decide(witch)) {
-            mind.release();
+            // 泼完魅惑、喝药、出着式时照旧守住距离，不然原版会带她走回对手跟前；手上拿着行药诀的瓶子时交还，视线归那一式。
+            if (HumanoidWitchHands.occupied(witch) || !HumanoidPartingShots.keepsSpacing(witch, mind)) {
+                mind.release();
+            }
             return;
         }
         Optional<LivingEntity> threat = threat(mob, mind);

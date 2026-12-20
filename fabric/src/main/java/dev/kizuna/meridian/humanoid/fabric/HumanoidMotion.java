@@ -207,7 +207,7 @@ final class HumanoidMotion {
         LivingEntity opponent = mind.opponent().orElseThrow();
         double distance = distance(mob, opponent);
         if (distance < range.minimum()) {
-            if (pathDue(mob, mind)) {
+            if (pathDue(mob, mind) || closingIn(mob, opponent) && !mind.pathedWithin(mob.tickCount, IDLE_REPATH_TICKS)) {
                 Vec3 destination = opponent.position().add(away(mob, opponent).scale(range.minimum()));
                 // 设了活动范围（setHomeTo）时不退出圈外；退不了就停住，在原地守带。
                 if (mob.isWithinHome(BlockPos.containing(destination))) {
@@ -227,6 +227,13 @@ final class HumanoidMotion {
             mob.getNavigation().moveTo(opponent, speeds.approach());
             pathed(mob, mind);
         }
+    }
+
+    private static boolean closingIn(Mob mob, LivingEntity opponent) {
+        // 手上的路径终点比现在离对手更近：多半是原版攻击留下的，要退时不能等它走完。
+        Path path = mob.getNavigation().getPath();
+        return path != null && !path.isDone()
+                && opponent.distanceToSqr(Vec3.atBottomCenterOf(path.getTarget())) < opponent.distanceToSqr(mob);
     }
 
     static Optional<Vec3> retreatPoint(Mob mob, LivingEntity threat, Directive previous, double safeDistance) {
@@ -305,20 +312,31 @@ final class HumanoidMotion {
     private static Optional<Vec3> pointAway(Mob mob, LivingEntity threat, Directive previous,
                                             double minimumDistance) {
         // 沿用尚未走完的可达退路；原版抽样与附近候选统一交给寻路器，失败明确表示无路可退。
-        // 远程怪先只在自己这一侧找，免得挑中对手身后的点、从人身上穿过去；这一侧走不通才从旁边绕。
+        // 先只在自己这一侧找，免得挑中对手身后的点；这一侧走不通才从旁边绕，绕也不从对手身上穿过去。
         Optional<Vec3> kept = usableRetreat(mob, threat, previous, minimumDistance)
                 ? previous.destination() : Optional.empty();
-        boolean ranged = HumanoidPartingShots.armed(mob);
-        if (kept.isPresent() && (!ranged || ownSide(mob, threat, kept.get()))) {
+        if (kept.isPresent() && ownSide(mob, threat, kept.get())) {
             return kept;
         }
-        if (ranged) {
-            var near = reachablePoint(mob, threat, minimumDistance, true /* ownSideOnly */);
-            if (near.isPresent() || kept.isPresent()) {
-                return near.or(() -> kept);
+        return reachablePoint(mob, threat, minimumDistance, true /* ownSideOnly */)
+                .or(() -> kept)
+                .or(() -> reachablePoint(mob, threat, minimumDistance, false /* ownSideOnly */));
+    }
+
+    private static boolean through(Mob mob, LivingEntity threat, Path path) {
+        // 还没走的那一段踩到对手站的格子。寻路器不避开生物；已经和对手同格时谈不上穿过去。
+        BlockPos occupied = threat.blockPosition();
+        if (mob.blockPosition().equals(occupied)) {
+            return false;
+        }
+        for (int index = path.getNextNodeIndex(); index < path.getNodeCount(); index++) {
+            BlockPos step = path.getNodePos(index);
+            if (step.getX() == occupied.getX() && step.getZ() == occupied.getZ()
+                    && Math.abs(step.getY() - occupied.getY()) <= 1) {
+                return true;
             }
         }
-        return reachablePoint(mob, threat, minimumDistance, false /* ownSideOnly */);
+        return false;
     }
 
     private static boolean ownSide(Mob mob, LivingEntity threat, Vec3 destination) {
@@ -338,7 +356,7 @@ final class HumanoidMotion {
                 continue;
             }
             var path = mob.getNavigation().createPath(candidates, 0);
-            if (path != null && path.canReach()) {
+            if (path != null && path.canReach() && !through(mob, threat, path)) {
                 return Optional.of(Vec3.atBottomCenterOf(path.getTarget()));
             }
         }
@@ -350,7 +368,7 @@ final class HumanoidMotion {
         var navigation = mob.getNavigation();
         var path = navigation.getPath();
         if (directive.movement() != Movement.MOVE_TO || directive.pace() != Pace.FLEE
-                || navigation.isDone() || path == null || !path.canReach()) {
+                || navigation.isDone() || path == null || !path.canReach() || through(mob, threat, path)) {
             return false;
         }
         Vec3 destination = directive.destination().orElseThrow();

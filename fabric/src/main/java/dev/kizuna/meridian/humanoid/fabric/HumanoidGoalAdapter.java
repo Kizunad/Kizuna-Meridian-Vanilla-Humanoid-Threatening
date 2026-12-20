@@ -111,9 +111,11 @@ final class HumanoidGoalAdapter {
         }
 
         private boolean partingShot() {
-            // 只在撤退、有对手时边退边射；对敌时照旧由原版 Goal 或功法出手。
+            // 撤退时边退边射，女巫对敌保持距离时照样投；其余对敌照旧由原版 Goal 或功法出手。
             var opponent = mind.opponent();
-            if (mind.stance() != HumanoidAssessment.Stance.RETREAT || opponent.isEmpty()) {
+            boolean shooting = mind.stance() == HumanoidAssessment.Stance.RETREAT
+                    || HumanoidPartingShots.spaced(mind.directive());
+            if (!shooting || opponent.isEmpty()) {
                 shots.cancel();
                 return false;
             }

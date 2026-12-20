@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.humanoid.fabric;
 
 import dev.kizuna.meridian.humanoid.server.Decision;
+import dev.kizuna.meridian.humanoid.server.HumanoidAssessment;
 import dev.kizuna.meridian.humanoid.server.HumanoidTier;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.technique.server.TechniqueState;
@@ -163,12 +164,15 @@ public final class HumanoidEnclosedArenaGameTest {
         private final Set<String> secondCasts = new LinkedHashSet<>();
         private final Deque<Vec3> firstTrail = new ArrayDeque<>();
         private final Deque<Vec3> secondTrail = new ArrayDeque<>();
+        private final Deque<Double> firstArms = new ArrayDeque<>();
+        private final Deque<Double> secondArms = new ArrayDeque<>();
         private double firstHealth;
         private double secondHealth;
         private int ticks;
         private int quietTicks;
         private int chaseTicks;
         private int idleChaseTicks;
+        private int restTicks;
         private int damageEvents;
         private boolean firstAttacked;
         private boolean secondAttacked;
@@ -186,14 +190,17 @@ public final class HumanoidEnclosedArenaGameTest {
         private void tick() {
             record(first, firstTrail);
             record(second, secondTrail);
+            recordArm(first, firstArms);
+            recordArm(second, secondArms);
             observeDamage();
             observeCast(first, firstCasts);
             observeCast(second, secondCasts);
             firstAttacked |= first.swinging || first.isUsingItem() || offensive(firstCasts);
             secondAttacked |= second.swinging || second.isUsingItem() || offensive(secondCasts);
             if (ticks % SAMPLE_TICKS == 0) {
-                LOGGER.info("arena={} tick={} quiet={} chase={} damage={} idleChase={} first={} second={}",
-                        first.getStringUUID(), ticks, quietTicks, chaseTicks, damageEvents, idleChaseTicks,
+                LOGGER.info("arena={} tick={} quiet={} chase={} rest={} damage={} idleChase={} first={} second={}",
+                        first.getStringUUID(), ticks, quietTicks, chaseTicks, restTicks,
+                        damageEvents, idleChaseTicks,
                         describe(first), describe(second));
             }
             if (!first.isAlive() || !second.isAlive() || ticks == OBSERVATION_TICKS) {
@@ -209,8 +216,8 @@ public final class HumanoidEnclosedArenaGameTest {
         }
 
         private void observeDamage() {
-            // 有伤害就清零静默；一方在躲（含墙角转身等）、另一方正追着它而且真在挪动的 tick 只停表不清零，
-            // 其余无伤害的 tick 计静默。
+            // 有伤害就清零静默；一方在躲（含墙角转身等）、另一方正追着它而且真在挪动的 tick，
+            // 和有一方臂力虚脱、撤开歇着而且力气真在涨的 tick 只停表不清零；其余无伤害的 tick 计静默。
             double currentFirst = health(first);
             double currentSecond = health(second);
             if (currentFirst < firstHealth || currentSecond < secondHealth) {
@@ -218,6 +225,8 @@ public final class HumanoidEnclosedArenaGameTest {
                 damageEvents++;
             } else if (chase()) {
                 chaseTicks++;
+            } else if (resting(first, firstArms) || resting(second, secondArms)) {
+                restTicks++;
             } else {
                 quietTicks++;
             }
@@ -246,6 +255,24 @@ public final class HumanoidEnclosedArenaGameTest {
             if (trail.size() > ADVANCE_WINDOW_TICKS + 1) {
                 trail.removeFirst();
             }
+        }
+
+        private static void recordArm(Mob mob, Deque<Double> arms) {
+            var snapshot = ((HumanoidEntityAccess) mob).meridian$humanoidBody().snapshot();
+            arms.addLast(HumanoidFighters.condition(BodyProtobuf.fromMessage(snapshot)).armStrengthRatio());
+            if (arms.size() > ADVANCE_WINDOW_TICKS + 1) {
+                arms.removeFirst();
+            }
+        }
+
+        private static boolean resting(Mob mob, Deque<Double> arms) {
+            // 打到双臂虚脱的一方要歇到回归门槛才重新评估，从 0.64 歇到 0.9 要七百多 tick，比静默上限长。
+            // 只认撤退中、还没到回归门槛、比 1 秒前有力气的；力气不涨，或者歇够了还不上，照样计静默。
+            boolean retreating = HumanoidBrain.stance(mob.getUUID())
+                    .filter(HumanoidAssessment.Stance.RETREAT::equals).isPresent();
+            double enough = HumanoidBrain.config().assessment().recovery().armStrengthRatio();
+            return retreating && arms.size() > ADVANCE_WINDOW_TICKS
+                    && arms.getLast() < enough && arms.getLast() > arms.getFirst();
         }
 
         private static boolean advancing(Deque<Vec3> chaserTrail, Mob evader) {

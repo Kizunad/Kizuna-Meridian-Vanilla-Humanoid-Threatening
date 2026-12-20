@@ -204,7 +204,9 @@ final class HumanoidActions {
         boolean ordinaryAttack = decision.action() == Decision.Action.APPROACH
                 || decision.action() == Decision.Action.STRIKE && decision.technique().isEmpty();
         if (vanillaOffense && (turn.readout().repertoire().strikes().isEmpty() || ordinaryAttack)) {
-            turn.mind().release();
+            // 女巫不交还：原版投药不管远近，追近出过式以后会贴着脸投。
+            turn.opponent().flatMap(opponent -> HumanoidPartingShots.spacing(turn.mob(), opponent.entity()))
+                    .ifPresentOrElse(turn.mind()::direct, turn.mind()::release);
             return;
         }
         turn.mind().direct(HumanoidMotion.Directive.FOLLOWING);

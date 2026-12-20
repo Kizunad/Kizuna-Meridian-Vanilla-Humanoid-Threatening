@@ -29,6 +29,7 @@ public final class HumanoidBrainConfigLoader {
     private static final String STRIKE_START_DISTANCE = "strike_start_distance";
     private static final String KICK_START_DISTANCE = "kick_start_distance";
     private static final String THROW_DISTANCE = "throw_distance";
+    private static final String THROW_MINIMUM_DISTANCE = "throw_minimum_distance";
     private static final String AIM_LOW_CHANCE = "aim_low_chance";
     private static final String AIM_HIGH_CHANCE = "aim_high_chance";
     private static final String RANGED_HOLD_MILLIS = "ranged_hold_millis";
@@ -336,7 +337,8 @@ public final class HumanoidBrainConfigLoader {
         TOML.checkKeys(table, Set.of("reaction_window_millis", "interrupt_margin_millis", "absorb_own_hit_millis",
                 "absorb_dose_ratio", "dodge_margin_millis", "assault_stand_off", "failure_limit",
                 "failure_block_millis", CORNERED_STAND_DISTANCE, ARMORED_CHEST_ARMOR, STRIKE_START_DISTANCE,
-                KICK_START_DISTANCE, THROW_DISTANCE, SPLASH_HEALTH_RATIO, AIM_LOW_CHANCE, AIM_HIGH_CHANCE), "response.");
+                KICK_START_DISTANCE, THROW_DISTANCE, THROW_MINIMUM_DISTANCE, SPLASH_HEALTH_RATIO, AIM_LOW_CHANCE,
+                AIM_HIGH_CHANCE), "response.");
         var reaction = new TacticRules.Reaction(millis(table, "reaction_window_millis"),
                 millis(table, "interrupt_margin_millis"),
                 millis(table, "absorb_own_hit_millis"),
@@ -345,7 +347,9 @@ public final class HumanoidBrainConfigLoader {
         var tactics = new TacticRules(reaction, safeDistance, corneredStandDistance(table),
                 positive(defaulted(table, STRIKE_START_DISTANCE), STRIKE_START_DISTANCE, "response"),
                 positive(defaulted(table, KICK_START_DISTANCE), KICK_START_DISTANCE, "response"),
-                positive(defaulted(table, THROW_DISTANCE), THROW_DISTANCE, "response"));
+                new TacticRules.ThrowRange(
+                        positive(defaulted(table, THROW_MINIMUM_DISTANCE), THROW_MINIMUM_DISTANCE, "response"),
+                        positive(defaulted(table, THROW_DISTANCE), THROW_DISTANCE, "response")));
         var weapons = new HumanoidBrainConfig.WeaponRules(
                 positive(defaulted(table, ARMORED_CHEST_ARMOR), ARMORED_CHEST_ARMOR, "response"),
                 ratio(defaulted(table, SPLASH_HEALTH_RATIO), SPLASH_HEALTH_RATIO, "response"));
