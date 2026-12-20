@@ -305,11 +305,35 @@ final class HumanoidMotion {
     private static Optional<Vec3> pointAway(Mob mob, LivingEntity threat, Directive previous,
                                             double minimumDistance) {
         // 沿用尚未走完的可达退路；原版抽样与附近候选统一交给寻路器，失败明确表示无路可退。
-        if (usableRetreat(mob, threat, previous, minimumDistance)) {
-            return previous.destination();
+        // 远程怪先只在自己这一侧找，免得挑中对手身后的点、从人身上穿过去；这一侧走不通才从旁边绕。
+        Optional<Vec3> kept = usableRetreat(mob, threat, previous, minimumDistance)
+                ? previous.destination() : Optional.empty();
+        boolean ranged = HumanoidPartingShots.armed(mob);
+        if (kept.isPresent() && (!ranged || ownSide(mob, threat, kept.get()))) {
+            return kept;
         }
+        if (ranged) {
+            var near = reachablePoint(mob, threat, minimumDistance, true /* ownSideOnly */);
+            if (near.isPresent() || kept.isPresent()) {
+                return near.or(() -> kept);
+            }
+        }
+        return reachablePoint(mob, threat, minimumDistance, false /* ownSideOnly */);
+    }
+
+    private static boolean ownSide(Mob mob, LivingEntity threat, Vec3 destination) {
+        // 往那儿走不会更靠近对手：方向和「背离对手」的夹角不过直角。
+        return destination.subtract(mob.position()).dot(away(mob, threat)) >= 0;
+    }
+
+    private static Optional<Vec3> reachablePoint(Mob mob, LivingEntity threat, double minimumDistance,
+                                                 boolean ownSideOnly) {
+        // 由远到近逐圈试，取第一圈里走得到的点。
         for (int step : RETREAT_STEPS) {
             Set<BlockPos> candidates = retreatCandidates(mob, threat, minimumDistance, step);
+            if (ownSideOnly) {
+                candidates.removeIf(point -> !ownSide(mob, threat, Vec3.atBottomCenterOf(point)));
+            }
             if (candidates.isEmpty()) {
                 continue;
             }

@@ -28,8 +28,10 @@ public final class HumanoidBrainConfigLoader {
     private static final String ARMORED_CHEST_ARMOR = "armored_chest_armor";
     private static final String STRIKE_START_DISTANCE = "strike_start_distance";
     private static final String KICK_START_DISTANCE = "kick_start_distance";
+    private static final String THROW_DISTANCE = "throw_distance";
     private static final String AIM_LOW_CHANCE = "aim_low_chance";
     private static final String AIM_HIGH_CHANCE = "aim_high_chance";
+    private static final String RANGED_HOLD_MILLIS = "ranged_hold_millis";
     private static final String RETURN_UNPRESSED_SECONDS = "return_unpressed_seconds";
     private static final String NOTICE_DISTANCE = "notice_distance";
     private static final String VILLAGER = "villager";
@@ -252,7 +254,7 @@ public final class HumanoidBrainConfigLoader {
         String path = "threat.guard";
         TomlTable table = TOML.table(withDefault(threat, "guard"), "guard", path);
         TOML.checkKeys(table, Set.of("melee_enter", "melee_exit", "ranged", "angle_degrees", "quiet_millis",
-                "rest_millis", "recent_melee_millis", "turn_degrees_per_tick", "mortal", "wandering_qi", "true_qi"),
+                "rest_millis", RANGED_HOLD_MILLIS, "recent_melee_millis", "turn_degrees_per_tick", "mortal", "wandering_qi", "true_qi"),
                 path + ".");
         var range = new GuardResponse.Range(nonNegative(table, "melee_enter", path),
                 nonNegative(table, "melee_exit", path), nonNegative(table, "ranged", path));
@@ -272,8 +274,17 @@ public final class HumanoidBrainConfigLoader {
                     millis(profile, "delay_millis", tierPath)));
         }
         var timing = new GuardResponse.Timing(millis(table, "recent_melee_millis", path),
-                millis(table, "quiet_millis", path), millis(table, "rest_millis", path));
+                millis(table, "quiet_millis", path), millis(table, "rest_millis", path), rangedHoldMillis(table));
         return new GuardResponse(range, angle, nonNegative(table, "turn_degrees_per_tick", path), timing, tiers);
+    }
+
+    private static long rangedHoldMillis(TomlTable table) {
+        // 这个键在旧导出文件里没有：缺失时读 JAR 默认资源的同名键，load 启动时另行提示。
+        TomlTable source = table;
+        if (!table.contains(RANGED_HOLD_MILLIS)) {
+            source = TOML.table(TOML.table(defaultsTable(), "threat", "threat"), "guard", "threat.guard");
+        }
+        return millis(source, RANGED_HOLD_MILLIS, "threat.guard");
     }
 
     private static TomlTable withDefault(TomlTable threat, String key) {
@@ -325,7 +336,7 @@ public final class HumanoidBrainConfigLoader {
         TOML.checkKeys(table, Set.of("reaction_window_millis", "interrupt_margin_millis", "absorb_own_hit_millis",
                 "absorb_dose_ratio", "dodge_margin_millis", "assault_stand_off", "failure_limit",
                 "failure_block_millis", CORNERED_STAND_DISTANCE, ARMORED_CHEST_ARMOR, STRIKE_START_DISTANCE,
-                KICK_START_DISTANCE, SPLASH_HEALTH_RATIO, AIM_LOW_CHANCE, AIM_HIGH_CHANCE), "response.");
+                KICK_START_DISTANCE, THROW_DISTANCE, SPLASH_HEALTH_RATIO, AIM_LOW_CHANCE, AIM_HIGH_CHANCE), "response.");
         var reaction = new TacticRules.Reaction(millis(table, "reaction_window_millis"),
                 millis(table, "interrupt_margin_millis"),
                 millis(table, "absorb_own_hit_millis"),
@@ -333,7 +344,8 @@ public final class HumanoidBrainConfigLoader {
                 millis(table, "dodge_margin_millis"));
         var tactics = new TacticRules(reaction, safeDistance, corneredStandDistance(table),
                 positive(defaulted(table, STRIKE_START_DISTANCE), STRIKE_START_DISTANCE, "response"),
-                positive(defaulted(table, KICK_START_DISTANCE), KICK_START_DISTANCE, "response"));
+                positive(defaulted(table, KICK_START_DISTANCE), KICK_START_DISTANCE, "response"),
+                positive(defaulted(table, THROW_DISTANCE), THROW_DISTANCE, "response"));
         var weapons = new HumanoidBrainConfig.WeaponRules(
                 positive(defaulted(table, ARMORED_CHEST_ARMOR), ARMORED_CHEST_ARMOR, "response"),
                 ratio(defaulted(table, SPLASH_HEALTH_RATIO), SPLASH_HEALTH_RATIO, "response"));

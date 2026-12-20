@@ -15,6 +15,7 @@ import java.util.Random;
 import java.util.UUID;
 import net.minecraft.util.Mth;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ShieldItem;
 
@@ -30,6 +31,9 @@ final class HumanoidArmGuard {
     private long due = IDLE;
     private long lastSeen;
     private long restUntil;
+    private long raisedAt;
+    /** 远程怪已经守满时限的那个近身对手：它离开之前不再对它起守。 */
+    private LivingEntity spent;
     private CastRequest owned;
     private boolean lowering;
     private Random random;
@@ -47,6 +51,9 @@ final class HumanoidArmGuard {
         if (current != null) {
             lastSeen = now;
         }
+        if (spent != null && departed(mob, spent, rules)) {
+            spent = null;
+        }
         if (owned != null) {
             return maintain(mob, previous, now, rules);
         }
@@ -56,7 +63,8 @@ final class HumanoidArmGuard {
         }
         if (!current.equals(previous)) {
             due = IDLE;
-            if (now >= restUntil) {
+            boolean waived = current.kind() == HumanoidGuardThreat.Kind.MELEE && current.source() == spent;
+            if (now >= restUntil && !waived) {
                 consider(mob, rules, now);
             }
         }
@@ -130,6 +138,7 @@ final class HumanoidArmGuard {
             return false;
         }
         owned = request;
+        raisedAt = mob.level().getGameTime() * MILLIS_PER_TICK;
         lowering = false;
         mob.stopUsingItem();
         return true;
@@ -142,12 +151,30 @@ final class HumanoidArmGuard {
             restUntil = now + rules.timing().restMillis();
             return false;
         }
+        if (heldEnough(mob, now, rules)) {
+            spent = seen.source();
+            lower(mob.getUUID());
+            return true;
+        }
         if (seen == null && (previous != null && previous.ended(mob, rules.range())
                 || now - lastSeen >= rules.timing().quietMillis())
                 && !active.get().getSustained().hasEndRequestedMillis()) {
             lower(mob.getUUID());
         }
         return true;
+    }
+
+    private boolean heldEnough(Mob mob, long now, GuardResponse rules) {
+        // 架着格挡就拉不了弓，大脑也不决策；被人贴着连打时威胁一直在，不设上限的话远程怪会一直只挨打不还手。
+        // 只限近身这一种，挡箭照旧守到对方不再瞄准；近战怪不限。
+        return seen != null && seen.kind() == HumanoidGuardThreat.Kind.MELEE && HumanoidPartingShots.armed(mob)
+                && now - raisedAt >= rules.timing().rangedHoldMillis();
+    }
+
+    private static boolean departed(Mob mob, LivingEntity source, GuardResponse rules) {
+        // 死了、没了，或者退出了近身范围，再来就算新的威胁。
+        return !source.isAlive() || source.isRemoved() || source.level() != mob.level()
+                || new HumanoidGuardThreat(source, HumanoidGuardThreat.Kind.MELEE).ended(mob, rules.range());
     }
 
     void releaseControl(UUID entity) {

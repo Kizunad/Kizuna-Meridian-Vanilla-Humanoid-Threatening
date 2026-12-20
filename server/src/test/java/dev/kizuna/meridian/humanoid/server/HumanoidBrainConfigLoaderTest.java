@@ -202,6 +202,32 @@ public class HumanoidBrainConfigLoaderTest {
     }
 
     @Test
+    public void oldFileWithoutThrowDistanceRunsOnDefaultAndIsReported() {
+        // 旧导出文件没有投掷最远距离：按默认十格运行并列入缺键清单；写了就用写的值，零拒绝。
+        String line = "throw_distance = 10";
+        String old = replace(line, "");
+        assertEquals(10, HumanoidBrainConfigLoader.parse(old).response().tactics().throwDistance(), TOLERANCE);
+        assertEquals(List.of("response.throw_distance"), HumanoidBrainConfigLoader.missingDefaultKeys(old));
+        String custom = replace(line, "throw_distance = 8");
+        assertEquals(8, HumanoidBrainConfigLoader.parse(custom).response().tactics().throwDistance(), TOLERANCE);
+        assertThrows(RuntimeException.class,
+                () -> HumanoidBrainConfigLoader.parse(replace(line, "throw_distance = 0")));
+    }
+
+    @Test
+    public void oldFileWithoutRangedHoldRunsOnDefaultAndIsReported() {
+        // 旧导出文件没有远程怪的格挡上限：按默认一秒运行并列入缺键清单；写了就用写的值，负数拒绝。
+        String line = "ranged_hold_millis = 1000";
+        String old = replace(line, "");
+        assertEquals(1000, HumanoidBrainConfigLoader.parse(old).threat().guard().timing().rangedHoldMillis());
+        assertEquals(List.of("threat.guard.ranged_hold_millis"), HumanoidBrainConfigLoader.missingDefaultKeys(old));
+        String custom = replace(line, "ranged_hold_millis = 500");
+        assertEquals(500, HumanoidBrainConfigLoader.parse(custom).threat().guard().timing().rangedHoldMillis());
+        assertThrows(RuntimeException.class,
+                () -> HumanoidBrainConfigLoader.parse(replace(line, "ranged_hold_millis = -1")));
+    }
+
+    @Test
     public void oldFileWithoutUnpressedSecondsRunsOnDefaultAndIsReported() {
         // 旧导出文件没有「没被逼多少秒算拉开」：按默认值运行并列入缺键清单；写了就用写的值，零和负数在加载时拒绝。
         String old = replace(UNPRESSED_LINE, "");

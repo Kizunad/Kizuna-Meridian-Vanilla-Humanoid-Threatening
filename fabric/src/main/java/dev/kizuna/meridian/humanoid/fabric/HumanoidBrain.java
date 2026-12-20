@@ -269,7 +269,7 @@ public final class HumanoidBrain {
         }
         var encounter = new Encounter(self, other, distance, incoming, circumstances);
         Decision ordinary = HumanoidTactics.decide(encounter, stance, readout.repertoire(),
-                config.response().tactics());
+                HumanoidPartingShots.tactics(mob, config.response().tactics()));
         Decision techniqueDecision = HumanoidWayfarerAi.continueOrEscape(self, stance, readout, ordinary);
         MovementContext movementContext = new MovementContext(mob, mind, body, stance, self, techniqueDecision);
         Decision decision = movementDecision(movementContext);
@@ -556,7 +556,7 @@ public final class HumanoidBrain {
         boolean castable = self.has(Fighter.Means.CASTABLE_DEFENSE);
         double safeDistance = 0;
         if (castable || mind.cornered() && self.has(Fighter.Means.VANILLA_OFFENSE)) {
-            safeDistance = config.response().tactics().safeDistance();
+            safeDistance = HumanoidPartingShots.tactics(mob, config.response().tactics()).safeDistance();
         }
         var previous = mind.directive();
         var retreat = HumanoidMotion.retreatPoint(mob, opponent, previous, safeDistance);

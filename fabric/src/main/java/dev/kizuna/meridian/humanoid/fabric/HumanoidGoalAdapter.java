@@ -1,6 +1,8 @@
 package dev.kizuna.meridian.humanoid.fabric;
 
+import dev.kizuna.meridian.humanoid.server.HumanoidAssessment;
 import java.util.EnumSet;
+import java.util.Optional;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -24,7 +26,7 @@ final class HumanoidGoalAdapter {
         if (mind.adapted() || mob instanceof Villager) {
             return;
         }
-        goals.addGoal(CONTROL_PRIORITY, new CombatGoal(mob));
+        goals.addGoal(CONTROL_PRIORITY, new CombatGoal(mob, mind));
         targets.addGoal(CONTROL_PRIORITY, new TargetGoal(mob));
         HumanoidNotice.widen(mob, HumanoidBrain.config().threat());
         mind.markAdapted();
@@ -45,10 +47,14 @@ final class HumanoidGoalAdapter {
     /** 大脑指挥期间占住移动与朝向，每 tick 执行当前指令。 */
     private static final class CombatGoal extends Goal {
         private final Mob mob;
+        private final HumanoidMind mind;
+        private final HumanoidPartingShots shots;
 
-        private CombatGoal(Mob mob) {
+        private CombatGoal(Mob mob, HumanoidMind mind) {
             // 与原版移动类 Goal 争同一组控制。
             this.mob = mob;
+            this.mind = mind;
+            this.shots = new HumanoidPartingShots(mob);
             setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
         }
 
@@ -72,16 +78,46 @@ final class HumanoidGoalAdapter {
 
         @Override
         public void tick() {
-            // 施放中举起武器姿态，随后执行指令。
-            mob.setAggressive(HumanoidTechniqueHost.isCasting(mob));
+            // 施放中、边退边拉弓时举起武器姿态，随后执行指令；放箭前后几 tick 站住对着人，退路留着，放完接着退。
+            boolean turning = partingShot();
+            mob.setAggressive(HumanoidTechniqueHost.isCasting(mob) || shots.drawing() || turning);
+            if (turning) {
+                HumanoidMotion.apply(mob, mind, HumanoidMotion.Directive.FACING, SPEEDS);
+                return;
+            }
+            var returning = returning();
+            if (returning.isPresent()) {
+                HumanoidMotion.apply(mob, mind, returning.get(), SPEEDS);
+                return;
+            }
             HumanoidBrain.move(mob, SPEEDS);
         }
 
         @Override
         public void stop() {
             // 让出控制时收起姿态并停下导航。
+            shots.cancel();
             mob.setAggressive(false /* attacking */);
             mob.getNavigation().stop();
+        }
+
+        private Optional<HumanoidMotion.Directive> returning() {
+            // 退得太远够不着的远程怪走回来一点接着打，不站在够不着的地方干看。
+            if (mind.stance() != HumanoidAssessment.Stance.RETREAT || HumanoidTechniqueHost.isCasting(mob)) {
+                return Optional.empty();
+            }
+            double safe = HumanoidPartingShots.tactics(mob, HumanoidBrain.config().response().tactics()).safeDistance();
+            return mind.opponent().flatMap(opponent -> shots.returning(opponent, safe));
+        }
+
+        private boolean partingShot() {
+            // 只在撤退、有对手时边退边射；对敌时照旧由原版 Goal 或功法出手。
+            var opponent = mind.opponent();
+            if (mind.stance() != HumanoidAssessment.Stance.RETREAT || opponent.isEmpty()) {
+                shots.cancel();
+                return false;
+            }
+            return shots.tick(opponent.get());
         }
     }
 

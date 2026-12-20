@@ -41,6 +41,8 @@ public final class HumanoidArmGuardGameTest {
     private static final int QUIET_TICKS = 20;
     private static final int RECOVERY_TICKS = 6;
     private static final int REST_TICKS = 20;
+    /** 远程怪近身格挡从抬手起最多守这么久，同默认配置的 1000 毫秒。 */
+    private static final int RANGED_HOLD_TICKS = 20;
     private static final double ENTER = 3.5;
     /** 近身感知 3.5 格之外、加上铁剑 1 格之内。 */
     private static final double SWORD_APPROACH = 4;
@@ -89,6 +91,32 @@ public final class HumanoidArmGuardGameTest {
                 context.succeed();
             });
         });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = TIMEOUT)
+    public void crossbowPillagerLowersAfterOneSecondAndStaysDown(GameTestHelper context) {
+        // 近身威胁一直不走：拿弩的守满一秒就收，同一个对手不再抽第二次；离开再来才重新抽。
+        var scene = Scene.mortalTagged(context, EntityTypes.PILLAGER, LOW_ROLL);
+        scene.mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.CROSSBOW));
+        scene.melee(ENTER);
+        scene.whenRaised(MORTAL_DELAY, () -> scene.after(RANGED_HOLD_TICKS - WARMUP_TICKS - 2, () -> {
+            scene.holding();
+            scene.after(RECOVERY_TICKS, () -> {
+                scene.lowered();
+                scene.after(REST_TICKS + MORTAL_DELAY + WARMUP_TICKS, () -> {
+                    scene.lowered();
+                    scene.counts(1, 1);
+                    scene.position(OUTSIDE);
+                    scene.after(1, () -> {
+                        scene.position(ENTER);
+                        scene.after(1, () -> {
+                            scene.counts(2, 1);
+                            context.succeed();
+                        });
+                    });
+                });
+            });
+        }));
     }
 
     @GameTest(structure = ARENA, maxTicks = TIMEOUT)
