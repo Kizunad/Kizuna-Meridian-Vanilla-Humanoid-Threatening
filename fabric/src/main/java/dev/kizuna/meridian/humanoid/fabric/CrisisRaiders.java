@@ -70,6 +70,29 @@ public final class CrisisRaiders {
         RETREATING.put(guest.getUUID(), new Retreat(owner, tick, fleeing));
     }
 
+    /** 叫人走开的那一下和伤害是同一下：这么多刻内再报来的挨打算同一下，不算走着又挨了打。 */
+    static final int SAME_BLOW_TICKS = 10;
+
+    /**
+     * 走着走开的人又挨了一下：改成逃。已经在逃的、不在撤的、还是叫他走开那一下的，回 false、不动。
+     * 起算的刻不变：一直追着打也不会把退场的期限往后拖。
+     */
+    static boolean startle(Mob mob) {
+        Retreat retreat = RETREATING.get(mob.getUUID());
+        if (retreat == null || retreat.fleeing()
+                || mob.level().getServer().getTickCount() - retreat.since() < SAME_BLOW_TICKS) {
+            return false;
+        }
+        RETREATING.put(mob.getUUID(), new Retreat(retreat.player(), retreat.since(), true /* fleeing */));
+        return true;
+    }
+
+    static boolean fleeing(Mob mob) {
+        // 在撤，而且是逃命不是走开。
+        Retreat retreat = RETREATING.get(mob.getUUID());
+        return retreat != null && retreat.fleeing();
+    }
+
     static void dismiss(UUID raider) {
         // 这一个不用再管了（死了、走远消失了、卸载了）。
         QUARRY.remove(raider);

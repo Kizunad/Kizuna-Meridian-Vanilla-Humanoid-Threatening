@@ -24,7 +24,7 @@ def reproClasses = [
                'HumanoidCrisisFeudGameTest', 'HumanoidOriginTalentGameTest', 'HumanoidCrisisRaidGameTest',
                'HumanoidCrisisOutcomeGameTest', 'HumanoidApproachGameTest', 'HumanoidTravelGameTest', 'HumanoidReceiptGameTest', 'RetiredRaidGameTest', 'HumanoidCrisisOmenGameTest',
                'HumanoidVolumeSourcesGameTest', 'InheritanceGameTest', 'HumanoidInnateGameTest',
-               'HumanoidTimingGameTest', 'HumanoidRetreatShotGameTest'],
+                'HumanoidTimingGameTest', 'HumanoidRetreatShotGameTest', 'HumanoidClosedMeridianGameTest', 'HumanoidReactionsGameTest'],
         'inheritance-save': ['InheritanceRestartGameTest'],
         'inheritance-load': ['InheritanceRestartGameTest'],
         species: ['SpeciesHookGameTest'],
@@ -47,6 +47,25 @@ def reproClasses = [
         'release-before': ['ReleaseCrashBeforeGameTest'],
         'release-after': ['ReleaseCrashAfterGameTest']
 ]
+// 防漏登记：构建时 fabric-gametest 入口按上面的列表整份重写，源码里写了 @GameTest 却没进任何列表的类永远不会跑。
+// 每个 GameTest 类要么进 full（常规回归），要么进某个单独模式（性能基准、重启复现这类刻意不进常规回归的）。
+def verifyGametestRegistry = tasks.register('verifyGametestRegistry') {
+    def sources = fileTree('src/gametest/java') { include '**/*.java' }
+    def listed = reproClasses.values().flatten() as Set
+    inputs.files(sources)
+    inputs.property('listed', listed.sort())
+    doLast {
+        def missing = sources.files.findAll { it.text.contains('@GameTest') }
+                .collect { it.name - '.java' }
+                .findAll { !(it in listed) }
+                .sort()
+        if (!missing.isEmpty()) {
+            throw new GradleException("这些 GameTest 类没写进 persistence-tests.gradle 的任何列表，构建后不会跑：${missing.join(', ')}")
+        }
+    }
+}
+tasks.named('check') { dependsOn verifyGametestRegistry }
+tasks.named('processGametestResources') { dependsOn verifyGametestRegistry }
 if (!reproClasses.containsKey(reproMode)) {
     throw new GradleException("未知持久化测试模式：${reproMode}")
 }

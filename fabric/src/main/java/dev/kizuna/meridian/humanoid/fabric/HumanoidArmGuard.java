@@ -177,6 +177,14 @@ final class HumanoidArmGuard {
                 || new HumanoidGuardThreat(source, HumanoidGuardThreat.Kind.MELEE).ended(mob, rules.range());
     }
 
+    /** 脚下归类人派路时让位：不再起守，架着的放下。可以每 tick 叫。 */
+    void giveWay(Mob mob) {
+        if (owned != null && !HumanoidTechniqueHost.castingGuard(mob)) {
+            owned = null;
+        }
+        releaseControl(mob.getUUID());
+    }
+
     void releaseControl(UUID entity) {
         due = IDLE;
         seen = null;

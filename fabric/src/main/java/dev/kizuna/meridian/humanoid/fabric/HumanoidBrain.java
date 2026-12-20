@@ -113,8 +113,19 @@ public final class HumanoidBrain {
             mob.getNavigation().stop();
             return;
         }
+        if (HumanoidReactions.steering(mob)) {
+            // 在求饶、逃、躲、回岗：不挑对手、不出招、不架格挡，已经架着的放下。架着只剩四成速，脸还被扳向对手，
+            // 人会在原地来回摆。
+            mind.guard.giveWay(mob);
+            mind.disengage();
+            mind.release();
+            return;
+        }
         try {
-            if (mind.guard.tick(mob, config.threat().guard())) {
+            if (HumanoidReactions.led(mob)) {
+                // 走来路上的、在撤的同样不架格挡；没有对手时的决策（疗伤）照旧。
+                mind.guard.giveWay(mob);
+            } else if (mind.guard.tick(mob, config.threat().guard())) {
                 mind.clearCastPlan();
                 return;
             }
@@ -660,6 +671,10 @@ public final class HumanoidBrain {
 
     static boolean directing(Mob mob) {
         // 大脑给了非原版指令，或施放中仍有对手要盯。
+        if (HumanoidReactions.led(mob)) {
+            // 挨打后在求饶、逃、躲、往回走的，走来路上的，在撤的：脚下另有人派路。
+            return false;
+        }
         if (HumanoidCharmController.controlled(mob) && HumanoidCharmController.opponent(mob) == null) {
             return true;
         }
@@ -770,7 +785,7 @@ public final class HumanoidBrain {
 
     public static void finishGuardTurn(Mob mob) {
         var mind = minds.get(mob.getUUID());
-        if (mind != null && managed(mob)) {
+        if (mind != null && managed(mob) && !HumanoidReactions.led(mob)) {
             mind.guard.face(mob, config.threat().guard());
         }
     }

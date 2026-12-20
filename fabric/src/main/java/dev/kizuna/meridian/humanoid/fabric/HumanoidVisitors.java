@@ -18,6 +18,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.npc.villager.AbstractVillager;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.phys.Vec3;
@@ -52,6 +53,7 @@ public final class HumanoidVisitors {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> GUESTS.clear());
         HumanoidApproaches.register();
         HumanoidTravels.register();
+        HumanoidReactions.register();
     }
 
     public static Optional<Villager> arrive(ServerLevel level, BlockPos feet, UUID visit, Component name) {
@@ -95,6 +97,8 @@ public final class HumanoidVisitors {
         guest.setNoAi(true /* noAi */);
         guest.addTag(VISITOR);
         if (level.addFreshEntity(guest)) {
+            // 同一次赴约的上一位撤走时卸载了、撤退那边还没放掉：新来的这位不是在撤的人（清江渡船娘）。
+            CrisisRaiders.dismiss(visit);
             GUESTS.put(visit, guest);
             return Optional.of(guest);
         }
@@ -130,18 +134,127 @@ public final class HumanoidVisitors {
         return HumanoidApproaches.approach(player, visit, name, form, plan);
     }
 
+    /** 剧情里有指定站位（摊位、座位、擂台位）时用：落脚点离那一位 24–48 格外、谁也看不见，走到那一格正中停下。 */
+    public static final HumanoidApproaches.Plan TO_SPOT = new HumanoidApproaches.Plan(24, 48, 0.8, 1200);
+
+    /**
+     * 从远处走到指定站位：在所有玩家都看不见的地方生成，自己走到 {@code spot} 停下、转向这名玩家、关掉 AI。
+     * 室内的站位从门外走进来。走不到转成撤走；找不到落脚点或在路上的来客已满时为空，发起方过一会儿再试。
+     * 同一次来访已经在路上就交回在路上的那一个；已经到了、在场的，照 {@link #arrive} 认回同一个人。
+     */
+    public static <T extends Mob> Optional<T> approachSpot(ServerPlayer player, UUID visit, Component name,
+                                                           Guest<T> form, BlockPos spot) {
+        return approachSpot(player, visit, name, form, spot, TO_SPOT);
+    }
+
+    /** 同上，距离和时限由发起方定。 */
+    public static <T extends Mob> Optional<T> approachSpot(ServerPlayer player, UUID visit, Component name,
+                                                           Guest<T> form, BlockPos spot,
+                                                           HumanoidApproaches.Plan plan) {
+        var present = present(player.level(), visit);
+        if (present.isPresent() && !HumanoidApproaches.onTheWay(present.get())
+                && form.type().tryCast(present.get()) != null) {
+            return Optional.of(form.type().tryCast(present.get()));
+        }
+        return HumanoidApproaches.approachSpot(player, visit, name, form, spot, plan);
+    }
+
     private static boolean passable(ServerLevel level, BlockPos pos) {
         var state = level.getBlockState(pos);
         return state.getCollisionShape(level, pos).isEmpty() && state.getFluidState().isEmpty();
     }
 
+    /**
+     * 送走这次赴约的来客。有玩家看得见他时不当面消失（用户 12-15）：背离最近的玩家走远、没人看见才消失；
+     * 没人看得见就当场清走。之后同一次赴约再请，来的是新的一位。
+     */
     public static void depart(ServerLevel level, UUID visit) {
         // 用手上的引用清：实体分区还不可访问时按 uuid 查不到，清不掉就成了孤儿。
         // 不可访问分区里的实体移除时不再走卸载回调，这里自己放掉引用。
         present(level, visit).ifPresent(guest -> {
-            guest.discard();
             GUESTS.remove(visit, guest);
+            HumanoidReactions.forget(guest);
+            HumanoidApproaches.release(visit);
+            if (guest.isAlive() && level.isPositionEntityTicking(guest.blockPosition())
+                    && !HumanoidApproaches.unwatched(level, guest.position(), SEEN_WITHIN)) {
+                var nearest = level.getNearestPlayer(guest, -1);
+                leave(guest, nearest == null ? guest.getUUID() : nearest.getUUID(), false /* fleeing */);
+                // 走着的人不再算这次赴约的来客：同一次赴约再请时不认回他。
+                guest.removeTag(VISITOR);
+                return;
+            }
+            guest.discard();
         });
+    }
+
+    /** 当面消失、当面出现按多远内的玩家算。 */
+    private static final double SEEN_WITHIN = 48;
+
+    /** 这一格此刻有没有哪名玩家看得见（站在那儿的人的头和脚）。 */
+    public static boolean seen(ServerLevel level, BlockPos feet) {
+        return !HumanoidApproaches.unwatched(level, Vec3.atBottomCenterOf(feet), SEEN_WITHIN);
+    }
+
+    /**
+     * 请来客到指定站位，不在玩家眼前凭空出现：站位此刻没人看得见（屋里、背后、隔着墙）就当场站在那儿，
+     * 算「本来就在」；有人看得见就从远处走来（{@link #approachSpot}）。已在场、已在路上的认回同一个人。
+     * 还在路上时 {@link #ready} 为假，发起方等他到了再开口、再摆姿势。找不到落脚点时为空，过一会儿再试。
+     */
+    public static <T extends Mob> Optional<T> enter(ServerPlayer player, UUID visit, Component name, Guest<T> form,
+                                                    BlockPos spot) {
+        var present = present(player.level(), visit);
+        if (present.isPresent()) {
+            return Optional.ofNullable(form.type().tryCast(present.get()));
+        }
+        if (!seen(player.level(), spot)) {
+            WAITING.remove(visit);
+            return arrive(player.level(), spot, visit, name, form);
+        }
+        var walking = approachSpot(player, visit, name, form, spot);
+        long now = player.level().getServer().getTickCount();
+        WAITING.values().removeIf(since -> now - since > ENTER_HOLD * 20);
+        if (walking.isPresent()) {
+            WAITING.remove(visit);
+            return walking;
+        }
+        // 一直找不到看不见的地方走来（四下敞亮、近处区块没载）：过了 ENTER_HOLD 放宽找的范围（近处屋后、更远处）；
+        // 仍找不到就接着等——站位一没人看着（背过身、隔了墙、走开了）上面那条就当场放好。绝不当面站上去，
+        // 全程被盯着就一直不出现（orch 12-16 20:14，用户规矩：NPC 不许刷在玩家面前）。
+        if (now - WAITING.computeIfAbsent(visit, ignored -> now) < ENTER_HOLD) {
+            return Optional.empty();
+        }
+        var wider = approachSpot(player, visit, name, form, spot, WIDER);
+        if (wider.isPresent()) {
+            WAITING.remove(visit);
+        }
+        return wider;
+    }
+
+    /** 久找不到时放宽：近到 8 格（屋后、墙角背面）、远到 64 格，照样要谁也看不见。 */
+    public static final HumanoidApproaches.Plan WIDER = new HumanoidApproaches.Plan(8, 64, 0.8, 1200);
+
+    /**
+     * 「本来就在」的人（屋里、岗位上、榻上）此刻能不能现身：那一处没人看得见就能；有人看着就等，
+     * 等到没人看着那一刻（背过身、隔了墙、走开了）再放——一直被盯着就一直不出现，绝不当面冒出来
+     * （orch 12-16 20:14 改定，取代先前「推迟几秒后照样现身」）。key 留着给发起方区分各自的一次来访。
+     */
+    public static boolean clearToAppear(ServerLevel level, BlockPos feet, Object key) {
+        return !seen(level, feet);
+    }
+
+    /** 这次来访（或 {@link #clearToAppear} 的 key）从头一回被挡起，过了几刻（服务器刻）。 */
+    private static final Map<Object, Long> WAITING = new HashMap<>();
+    /** 找不到地方走来时照常找这么久（刻），之后放宽范围再找（{@link #WIDER}）。 */
+    public static final long ENTER_HOLD = 600;
+
+    /** 同上，村民身子。 */
+    public static Optional<Villager> enter(ServerPlayer player, UUID visit, Component name, BlockPos spot) {
+        return enter(player, visit, name, new Guest<>(EntityTypes.VILLAGER, null), spot);
+    }
+
+    /** 来客到了站位、交给发起方了：不在走来的路上，也不是没走到或已告辞、正在走开（{@link #withdrawing}）。 */
+    public static boolean ready(Mob guest) {
+        return guest.isAlive() && !HumanoidApproaches.onTheWay(guest) && !withdrawing(guest);
     }
 
     public static Mob swordsman(ServerLevel level, BlockPos feet, Component name) {
@@ -160,7 +273,7 @@ public final class HumanoidVisitors {
         }
         guest.setPose(Pose.STANDING);
         guest.setNoAi(false /* noAi */);
-        guest.getNavigation().moveTo(resident, 1.0);
+        guest.getNavigation().moveTo(resident, fleePace(guest));
         if (guest.isWithinMeleeAttackRange(resident) && guest.hasLineOfSight(resident)) {
             guest.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
             resident.hurtServer(level, level.damageSources().mobAttack(guest), VISITOR_STRIKE);
@@ -169,8 +282,14 @@ public final class HumanoidVisitors {
 
     private static final float VISITOR_STRIKE = 2.0F;
     private static final double VILLAGER_PACE = 0.65;
-    /** 逃命的倍率：村民类约每秒九格。 */
-    static final double FLEE_PACE = 1.0;
+    /** 逃命的倍率，按村民定：约每秒九格。 */
+    private static final double FLEE_PACE = 1.0;
+    /** 上面两个倍率对应的移动属性基值（村民的）；流浪商人的是 0.7，不折算同一倍率要快一倍。 */
+    private static final double VILLAGER_SPEED = 0.5;
+    /** 撤走的人没人看得见时，要离所有玩家这么远、又从开始撤的地方走出 {@link #GONE_WALK} 格，才算走了、消失。 */
+    public static final double GONE_GAP = CrisisRetreats.GONE_GAP;
+    /** 见 {@link #GONE_GAP}。 */
+    public static final double GONE_WALK = CrisisRetreats.GONE_WALK;
     /** 停下时离地的最多往下找这么多格地面。 */
     private static final double LANDING = 3;
 
@@ -187,7 +306,7 @@ public final class HumanoidVisitors {
             guest.addTag(allowed);
         }
         guest.setTarget(opponent);
-        guest.getNavigation().moveTo(opponent, 1);
+        guest.getNavigation().moveTo(opponent, fleePace(guest));
         if (guest.isWithinMeleeAttackRange(opponent) && guest.hasLineOfSight(opponent)) {
             guest.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
             var level = (ServerLevel) guest.level();
@@ -241,11 +360,23 @@ public final class HumanoidVisitors {
     }
 
     /**
-     * 走来、走远用的导航速度倍率，按常人步行定。原版地面移动的实际速度随倍率的平方涨：村民、流浪商人倍率 1 是
-     * 每秒九格多的飞奔（原版自己走路也只用 0.5），0.65 约每秒四格；灾厄村民这类倍率 1 约每秒五格，照旧。
+     * 走来、走远用的导航速度倍率，按常人步行定。原版地面移动的实际速度随倍率的平方涨：村民倍率 1 是
+     * 每秒九格多的飞奔（原版自己走路也只用 0.5），0.65 约每秒四格；流浪商人折算到同样快；灾厄村民这类倍率 1
+     * 约每秒五格，照旧。
      */
     static double pace(Mob guest) {
-        return guest instanceof AbstractVillager ? VILLAGER_PACE : 1.0;
+        return guest instanceof AbstractVillager ? VILLAGER_PACE * villagerShare(guest) : 1.0;
+    }
+
+    /** 逃命用的导航速度倍率：村民、流浪商人一样快。 */
+    static double fleePace(Mob guest) {
+        return FLEE_PACE * villagerShare(guest);
+    }
+
+    /** 把按村民定的倍率折算给这个人；只折基值，腿伤、疲惫压在属性上的照样让他慢下来。不是村民类的回 1。 */
+    static double villagerShare(Mob guest) {
+        return guest instanceof AbstractVillager
+                ? VILLAGER_SPEED / guest.getAttributeBaseValue(Attributes.MOVEMENT_SPEED) : 1.0;
     }
 
     /** 访客沿撤退路径自行走远，保留随身实物直到实际退场。 */
@@ -271,5 +402,10 @@ public final class HumanoidVisitors {
     /** 这位访客是不是已经在撤（{@link #withdraw} 以后、走远消失以前）。 */
     public static boolean withdrawing(Mob guest) {
         return CrisisRaiders.retreating(guest);
+    }
+
+    /** 在撤，而且是逃命（{@link #flee}，或走开途中又挨了打），不是按步行走开。 */
+    public static boolean fleeing(Mob guest) {
+        return CrisisRaiders.fleeing(guest);
     }
 }

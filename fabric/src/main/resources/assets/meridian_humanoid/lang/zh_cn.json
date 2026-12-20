@@ -151,5 +151,15 @@
   "demo.meridian_humanoid.field_notes.evoker.break.detail": "在这 2 秒里面，只要用一记重手打上去，就能把他的念咒打断。",
   "demo.meridian_humanoid.field_notes.evoker.label.infused": "附了一行 · 约 18 秒",
   "demo.meridian_humanoid.field_notes.evoker.infused": "让他念完，约 18 秒内都会附带那一行伤",
-  "demo.meridian_humanoid.field_notes.evoker.infused.detail": "要是让他把咒念成了，在约 18 秒里，他自己和他召出来的尖牙、恼鬼打人时，都会另带一记那一行的伤。"
+  "demo.meridian_humanoid.field_notes.evoker.infused.detail": "要是让他把咒念成了，在约 18 秒里，他自己和他召出来的尖牙、恼鬼打人时，都会另带一记那一行的伤。",
+  "meridian_humanoid.react.flee.1": "杀人啦！",
+  "meridian_humanoid.react.flee.2": "别过来！",
+  "meridian_humanoid.react.flee.3": "救命！",
+  "meridian_humanoid.react.plead.1": "好汉饶命！",
+  "meridian_humanoid.react.plead.2": "别打了，我什么都给你。",
+  "meridian_humanoid.react.plead.3": "手下留情！",
+  "meridian_humanoid.react.fight.1": "找死！",
+  "meridian_humanoid.react.fight.2": "那就过两招。",
+  "meridian_humanoid.react.help.1": "快来人啊！",
+  "meridian_humanoid.react.help.2": "救命啊，有人行凶！"
 }

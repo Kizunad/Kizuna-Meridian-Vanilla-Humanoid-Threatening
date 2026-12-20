@@ -151,5 +151,15 @@
   "demo.meridian_humanoid.field_notes.evoker.break.detail": "Deliver one heavy blow during those 2 seconds and his chant will break.",
   "demo.meridian_humanoid.field_notes.evoker.label.infused": "Infused for about 18 seconds",
   "demo.meridian_humanoid.field_notes.evoker.infused": "If he finishes, his attacks gain that element",
-  "demo.meridian_humanoid.field_notes.evoker.infused.detail": "If you let him finish, then for about 18 seconds he, his fangs, and his vexes will each add a strike of that element when they hit."
+  "demo.meridian_humanoid.field_notes.evoker.infused.detail": "If you let him finish, then for about 18 seconds he, his fangs, and his vexes will each add a strike of that element when they hit.",
+  "meridian_humanoid.react.flee.1": "Murder!",
+  "meridian_humanoid.react.flee.2": "Stay away!",
+  "meridian_humanoid.react.flee.3": "Help!",
+  "meridian_humanoid.react.plead.1": "Spare me!",
+  "meridian_humanoid.react.plead.2": "Stop, I'll give you anything.",
+  "meridian_humanoid.react.plead.3": "Mercy!",
+  "meridian_humanoid.react.fight.1": "You asked for it!",
+  "meridian_humanoid.react.fight.2": "Then let's trade a few blows.",
+  "meridian_humanoid.react.help.1": "Someone, come quick!",
+  "meridian_humanoid.react.help.2": "Help, there's a killer here!"
 }

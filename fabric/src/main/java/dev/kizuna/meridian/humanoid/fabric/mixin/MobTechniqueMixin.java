@@ -5,6 +5,7 @@ import dev.kizuna.meridian.humanoid.fabric.HumanoidBrain;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidBirthPlan;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidCharmController;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidEscape;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidRestrictions;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.DifficultyInstance;
@@ -14,6 +15,7 @@ import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.GoalSelector;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -63,6 +65,10 @@ public abstract class MobTechniqueMixin {
             // 正在拆挡路的方块：这一 tick 不决策、不走原版 AI，免得被拉走。
             callback.cancel();
             return;
+        }
+        if (HumanoidReactions.led(mob)) {
+            // 脚下归类人派路：原版抢移动的目标这一刻都停着。原版每 5 刻自己把开关拨回来，放手以后不用还。
+            goalSelector.disableControlFlag(Goal.Flag.MOVE);
         }
         HumanoidBrain.tick(mob, goalSelector, targetSelector);
     }

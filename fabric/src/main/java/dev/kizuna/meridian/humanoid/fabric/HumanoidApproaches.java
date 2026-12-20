@@ -26,6 +26,7 @@ import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
@@ -39,8 +40,8 @@ import org.slf4j.LoggerFactory;
 public final class HumanoidApproaches {
     /** 走在路上的来客带这个标签；重进服后没人认领的按撤走处理。 */
     public static final String WALKER_TAG = "meridian_humanoid.approaching";
-    /** 全服同时走在路上的来客上限。 */
-    public static final int MAX_WALKING = 4;
+    /** 全服同时走在路上的来客上限：路边一场戏（镖车十五人）的人一起走来也放得下。 */
+    public static final int MAX_WALKING = 24;
     private static final Logger LOGGER = LoggerFactory.getLogger("meridian_humanoid/approach");
     private static final int STEP_TICKS = 10;
     private static final int SPOT_TRIES = 16;
@@ -90,16 +91,21 @@ public final class HumanoidApproaches {
     private static final class Walk {
         private final UUID player;
         private final Plan plan;
+        /** 走到这一点（摊位、座位、擂台位）；为空就是走到玩家身边。 */
+        private final BlockPos spot;
         private final int started;
         // 手上直接拿着来客：区块方块已加载、实体分区还不可访问时，按 uuid 查不到它，引用照样能用。
         private Mob guest;
         private Phase phase = Phase.WALKING;
         private double best = Double.MAX_VALUE;
         private int movedAt;
+        /** 上次派路时他站的地方。 */
+        private Vec3 steeredAt = Vec3.ZERO;
 
-        private Walk(UUID player, Plan plan, int started, Mob guest) {
+        private Walk(UUID player, Plan plan, BlockPos spot, int started, Mob guest) {
             this.player = player;
             this.plan = plan;
+            this.spot = spot;
             this.started = started;
             this.movedAt = started;
             this.guest = guest;
@@ -128,6 +134,21 @@ public final class HumanoidApproaches {
 
     static <T extends Mob> Optional<T> approach(ServerPlayer player, UUID visit, Component name,
                                                 HumanoidVisitors.Guest<T> form, Plan plan) {
+        return approach(player, visit, name, form, plan, null);
+    }
+
+    /**
+     * 同 {@link #approach}，但走到指定的落脚点（摊位、座位、擂台位）停下，转向玩家。生成点按离这一点
+     * {@code plan.nearest()}–{@code plan.farthest()} 格、所有玩家都看不见来取；{@code plan.stopWithin()} 是离那一点几格算到，
+     * 到了贴到那一格正中。室内的点由原版寻路从门外走进来。
+     */
+    static <T extends Mob> Optional<T> approachSpot(ServerPlayer player, UUID visit, Component name,
+                                                    HumanoidVisitors.Guest<T> form, BlockPos spot, Plan plan) {
+        return approach(player, visit, name, form, plan, spot);
+    }
+
+    private static <T extends Mob> Optional<T> approach(ServerPlayer player, UUID visit, Component name,
+                                                        HumanoidVisitors.Guest<T> form, Plan plan, BlockPos spot) {
         // 同一次来访已经在路上就交回在路上的那一个。
         var type = form.type();
         Walk existing = WALKS.get(visit);
@@ -144,13 +165,20 @@ public final class HumanoidApproaches {
         ServerLevel level = player.level();
         RandomGenerator random = RandomGenerator.of("L64X128MixRandom");
         int spawned = 0;
+        int noStart = 0;
+        int noArrive = 0;
+        int detached = 0;
+        int noPath = 0;
+        String lastNoPath = "";
         for (int attempt = 0; attempt < SPOT_TRIES && spawned < SPAWN_TRIES; attempt++) {
-            Optional<BlockPos> spot = candidate(player, plan.nearest(), plan.farthest(), random);
-            if (spot.isEmpty()) {
+            Optional<BlockPos> start = candidate(player, around(player, spot), plan.nearest(), plan.farthest(), random);
+            if (start.isEmpty()) {
+                noStart++;
                 continue;
             }
-            Optional<T> arrived = HumanoidVisitors.arrive(level, spot.get(), visit, name, form);
+            Optional<T> arrived = HumanoidVisitors.arrive(level, start.get(), visit, name, form);
             if (arrived.isEmpty()) {
+                noArrive++;
                 continue;
             }
             spawned++;
@@ -158,21 +186,44 @@ public final class HumanoidApproaches {
             reach(guest, plan.farthest());
             guest.setNoAi(false /* noAi */);
             // 落在实体分区还不可访问的区块里（方块已加载、实体还没挂上）的不要：既走不动，日后撤走按 uuid 也找不到它。
-            if (level.getEntity(visit) != guest || !closesIn(guest, player)) {
+            if (level.getEntity(visit) != guest) {
+                detached++;
+                guest.discard();
+                continue;
+            }
+            if (!closesIn(guest, player, spot)) {
+                noPath++;
+                lastNoPath = start.get().toShortString() + " → " + pathEnd(guest, spot);
                 guest.discard();
                 continue;
             }
             guest.addTag(WALKER_TAG);
-            Walk walk = new Walk(player.getUUID(), plan, level.getServer().getTickCount(), guest);
-            walk.best = guest.distanceTo(player);
+            Walk walk = new Walk(player.getUUID(), plan, spot, level.getServer().getTickCount(), guest);
+            walk.best = remaining(guest, player, walk);
             WALKS.put(visit, walk);
-            steer(guest, player);
-            LOGGER.info("来客 {} 从 {} 走向玩家 {}（{} 格）", visit, spot.get(), player.getScoreboardName(),
+            MISSED.remove(visit);
+            steer(guest, player, walk);
+            LOGGER.info("来客 {} 从 {} 走向{}（{} 格）", visit, start.get(),
+                    spot == null ? "玩家 " + player.getScoreboardName() : "落脚点 " + spot.toShortString(),
                     Math.round(walk.best));
             return Optional.of(guest);
         }
+        // 找不到起点时隔一阵记一笔为什么（没有看不见的落脚点 / 生成不了 / 实体没挂上 / 走不到），免得悄悄一直等。
+        int now = level.getServer().getTickCount();
+        Integer last = MISSED.get(visit);
+        if (last == null || now - last >= MISS_LOG_TICKS) {
+            MISSED.put(visit, now);
+            LOGGER.info("来客 {} 找不到起点走向{}（{}–{} 格）：无落脚点 {}，生成不了 {}，实体没挂上 {}，走不到 {}{}", visit,
+                    spot == null ? "玩家 " + player.getScoreboardName() : "落脚点 " + spot.toShortString(),
+                    Math.round(plan.nearest()), Math.round(plan.farthest()), noStart, noArrive, detached, noPath,
+                    lastNoPath.isEmpty() ? "" : "（末次 " + lastNoPath + "）");
+        }
         return Optional.empty();
     }
+
+    /** 每次来访上回记「找不到起点」的服务器刻，隔 {@link #MISS_LOG_TICKS} 才再记。 */
+    private static final Map<UUID, Integer> MISSED = new HashMap<>();
+    private static final int MISS_LOG_TICKS = 200;
 
     /** 这次来访走到哪一步；没在走、或已经消失了为空。 */
     public static Optional<Phase> phase(UUID visit) {
@@ -182,6 +233,18 @@ public final class HumanoidApproaches {
     /** 发起方接管以后放掉这次来访的记录（不动实体）。 */
     public static void release(UUID visit) {
         WALKS.remove(visit);
+        MISSED.remove(visit);
+    }
+
+    /**
+     * 走来的路上挨了打：这趟不走了，脚下交给挨打的反应（不放手的话每一步都会把他领回玩家跟前，还手的也盯不上人）。
+     * 之后 {@link #phase} 为空；人还在，去留由发起方定。没在走的不动。
+     */
+    static void interrupt(Mob mob) {
+        if (onTheWay(mob)) {
+            WALKS.remove(mob.getUUID());
+            mob.removeTag(WALKER_TAG);
+        }
     }
 
     /** 这一个是不是正走在来的路上。 */
@@ -201,6 +264,7 @@ public final class HumanoidApproaches {
     }
 
     static void tick(MinecraftServer server) {
+        settle(server);
         int now = server.getTickCount();
         if (now % STEP_TICKS != 0) {
             return;
@@ -208,6 +272,28 @@ public final class HumanoidApproaches {
         adoptOrphans(server, now);
         for (Map.Entry<UUID, Walk> entry : Map.copyOf(WALKS).entrySet()) {
             step(server, entry.getKey(), entry.getValue(), now);
+        }
+    }
+
+    private static void settle(MinecraftServer server) {
+        // 走到站位的每刻都看：到了那一格、导航一停，村民大脑几刻内就会领他去别处闲逛，隔 STEP_TICKS 再看常常又走开了。
+        // 长路原版一次只算一截，这一截走完当刻就接着派下一截：等到下一步再派，人会在半路停几刻。
+        for (Map.Entry<UUID, Walk> entry : Map.copyOf(WALKS).entrySet()) {
+            Walk walk = entry.getValue();
+            if (walk.phase != Phase.WALKING) {
+                continue;
+            }
+            ServerPlayer player = server.getPlayerList().getPlayer(walk.player);
+            guest(server, entry.getKey(), walk).filter(guest -> player != null && player.level() == guest.level()
+                    && fits(player)).ifPresent(guest -> {
+                        if (walk.spot != null && remaining(guest, player, walk) <= walk.plan.stopWithin()) {
+                            arrive(guest, player, walk);
+                        } else if (guest.getNavigation().isDone()
+                                && guest.position().distanceTo(walk.steeredAt) >= PROGRESS) {
+                            // 原地没动过的不每刻重算：走不动的留给 step 按老节奏处理。
+                            steer(guest, player, walk);
+                        }
+                    });
         }
     }
 
@@ -238,7 +324,7 @@ public final class HumanoidApproaches {
             fail(guest, visit, walk);
             return;
         }
-        double distance = guest.distanceTo(player);
+        double distance = remaining(guest, player, walk);
         if (distance <= walk.plan.stopWithin()) {
             arrive(guest, player, walk);
             return;
@@ -254,9 +340,20 @@ public final class HumanoidApproaches {
             walk.movedAt = now;
         } else if (now - walk.movedAt >= STUCK_TICKS && stuck(guest, distance) && hop(guest, player, walk, distance)) {
             walk.movedAt = now;
-            walk.best = guest.distanceTo(player);
+            walk.best = remaining(guest, player, walk);
         }
-        steer(guest, player);
+        steer(guest, player, walk);
+    }
+
+    /** 离目的地还有几格：走到落脚点的量到那一格正中，走到玩家身边的量到玩家。 */
+    private static double remaining(Mob guest, ServerPlayer player, Walk walk) {
+        return walk.spot == null ? guest.distanceTo(player)
+                : guest.position().distanceTo(Vec3.atBottomCenterOf(walk.spot));
+    }
+
+    /** 生成点、挪步点围着谁取：走到玩家身边的围着玩家，走到落脚点的围着那一点。 */
+    private static Vec3 around(ServerPlayer player, BlockPos spot) {
+        return spot == null ? player.position() : Vec3.atBottomCenterOf(spot);
     }
 
     private static void arrive(Mob guest, ServerPlayer player, Walk walk) {
@@ -265,6 +362,13 @@ public final class HumanoidApproaches {
         guest.removeTag(WALKER_TAG);
         if (guest.getBrain().checkMemory(MemoryModuleType.WALK_TARGET, MemoryStatus.REGISTERED)) {
             guest.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        }
+        if (walk.spot != null) {
+            // 走到落脚点的贴到那一格正中：剩下不到一格，看着是站定时挪了半步。
+            Vec3 center = Vec3.atBottomCenterOf(walk.spot);
+            if (guest.level().noCollision(guest, guest.getBoundingBox().move(center.subtract(guest.position())))) {
+                guest.setPos(center);
+            }
         }
         face(guest, player);
         HumanoidVisitors.halt(guest);
@@ -287,16 +391,29 @@ public final class HumanoidApproaches {
         guest.setYBodyRot(yaw);
     }
 
-    private static void steer(Mob guest, ServerPlayer player) {
+    private static void steer(Mob guest, ServerPlayer player, Walk walk) {
         // 有大脑走路记忆的（村民这类）同时写走路目标，免得大脑把导航改回去；其余直接走原版导航。
+        walk.steeredAt = guest.position();
+        BlockPos target = walk.spot == null ? player.blockPosition() : walk.spot;
         if (guest.getBrain().checkMemory(MemoryModuleType.WALK_TARGET, MemoryStatus.REGISTERED)) {
             guest.getBrain().setMemory(MemoryModuleType.WALK_TARGET,
-                    new WalkTarget(player.blockPosition(), (float) HumanoidVisitors.pace(guest), 1));
+                    new WalkTarget(target, (float) HumanoidVisitors.pace(guest), walk.spot == null ? 1 : 0));
         }
-        guest.getNavigation().moveTo(player, HumanoidVisitors.pace(guest));
+        if (walk.spot == null) {
+            guest.getNavigation().moveTo(player, HumanoidVisitors.pace(guest));
+        } else {
+            // 走到那一格为止（差 0 格）：不写差几格时原版走到相邻一格就停，永远到不了 stopWithin 以内。
+            guest.getNavigation().moveTo(walk.spot.getX() + 0.5, walk.spot.getY(), walk.spot.getZ() + 0.5, 0,
+                    HumanoidVisitors.pace(guest));
+        }
     }
 
-    private static boolean closesIn(Mob guest, ServerPlayer player) {
+    private static boolean closesIn(Mob guest, ServerPlayer player, BlockPos spot) {
+        if (spot != null) {
+            guest.setOnGround(true);
+            var path = guest.getNavigation().createPath(spot, 0);
+            return path != null && path.canReach();
+        }
         // 原版导航能找出一条路：走得到玩家身边，或者路的尽头离玩家不到起点的一半（剩下的边走边算）。
         // 刚生成的还没走过一刻，不算着地，原版地面导航对不着地的一律不寻路；落脚点本来就是实心地面，先记成着地。
         guest.setOnGround(true);
@@ -308,12 +425,29 @@ public final class HumanoidApproaches {
                 <= guest.distanceTo(player) / 2;
     }
 
+    /** 走不到时记下路断在哪：终点、节点数、终点离目标多远，没有路就说没有。 */
+    private static String pathEnd(Mob guest, BlockPos spot) {
+        var path = guest.getNavigation().getPath();
+        if (spot != null) {
+            path = guest.getNavigation().createPath(spot, 0);
+        }
+        if (path == null || path.getEndNode() == null) {
+            return "无路（着地 " + guest.onGround() + "，寻路范围 " + Math.round(guest.getAttributeValue(Attributes.FOLLOW_RANGE))
+                    + "）";
+        }
+        var end = path.getEndNode().asBlockPos();
+        return "路止于 " + end.toShortString() + "，" + path.getNodeCount() + " 节"
+                + (spot == null ? "" : "，离落脚点 " + Math.round(Math.sqrt(end.distSqr(spot))) + " 格");
+    }
+
     private static boolean stuck(Mob guest, double distance) {
         // 卡住时记一笔：实体刻有没有在推进、导航有没有路，便于查是地形问题还是区块没在跑。
         var navigation = guest.getNavigation();
-        LOGGER.info("来客 {} 在 {} 格外走不动：实体刻 {}，着地 {}，导航{}", guest.getUUID(), Math.round(distance),
+        LOGGER.info("来客 {} 在 {}（{} 格外）走不动：实体刻 {}，着地 {}，导航{}", guest.getUUID(),
+                guest.blockPosition().toShortString(), Math.round(distance),
                 ((ServerLevel) guest.level()).isPositionEntityTicking(guest.blockPosition()), guest.onGround(),
-                navigation.isDone() ? "已停" : "有路（" + navigation.getPath().getNodeCount() + " 节）");
+                navigation.isDone() ? "已停" : "有路（" + navigation.getPath().getNodeCount() + " 节，下一节 "
+                        + navigation.getPath().getNextNodePos().toShortString() + "）");
         return true;
     }
 
@@ -322,14 +456,16 @@ public final class HumanoidApproaches {
         if (!unwatched(guest.level(), guest.position(), walk.plan.farthest())) {
             return false;
         }
-        double nearest = walk.plan.stopWithin() + HOP_NEAREST_MARGIN;
-        double farthest = distance - HOP_MIN_GAIN;
+        // 落在实体不跑的区块里（玩家模拟距离边上）的原地永远走不动：往近处任一处实体在跑的落脚点挪，不要求挪多远。
+        boolean frozen = !((ServerLevel) guest.level()).isPositionEntityTicking(guest.blockPosition());
+        double nearest = frozen ? walk.plan.stopWithin() + 1 : walk.plan.stopWithin() + HOP_NEAREST_MARGIN;
+        double farthest = frozen ? distance : distance - HOP_MIN_GAIN;
         if (farthest <= nearest) {
             return false;
         }
         RandomGenerator random = RandomGenerator.of("L64X128MixRandom");
         for (int attempt = 0; attempt < SPOT_TRIES; attempt++) {
-            Optional<BlockPos> spot = candidate(player, nearest, farthest, random);
+            Optional<BlockPos> spot = candidate(player, around(player, walk.spot), nearest, farthest, random);
             if (spot.isPresent()) {
                 Vec3 to = Vec3.atBottomCenterOf(spot.get());
                 guest.getNavigation().stop();
@@ -343,17 +479,23 @@ public final class HumanoidApproaches {
 
     static Optional<BlockPos> candidate(ServerPlayer player, double nearest, double farthest,
                                         RandomGenerator random) {
-        // 环上随机一列：区块已加载、地表站得住、不在悬崖边、和玩家高差不大、所有玩家都看不见。
+        return candidate(player, player.position(), nearest, farthest, random);
+    }
+
+    private static Optional<BlockPos> candidate(ServerPlayer player, Vec3 center, double nearest, double farthest,
+                                                RandomGenerator random) {
+        // 围着中心的环上随机一列：区块已加载且实体在跑、地表站得住、不在悬崖边、和中心高差不大、所有玩家都看不见。
         ServerLevel level = player.level();
         double angle = random.nextDouble() * Math.PI * 2;
         double distance = nearest + random.nextDouble() * (farthest - nearest);
-        BlockPos column = BlockPos.containing(player.getX() + Math.cos(angle) * distance, player.getY(),
-                player.getZ() + Math.sin(angle) * distance);
-        if (!level.isLoaded(column)) {
+        BlockPos column = BlockPos.containing(center.x + Math.cos(angle) * distance, center.y,
+                center.z + Math.sin(angle) * distance);
+        // 实体得在跑：方块加载了、实体不跑的区块（模拟距离以外）里生成的人一步也走不了。
+        if (!level.isLoaded(column) || !level.isPositionEntityTicking(column)) {
             return Optional.empty();
         }
         BlockPos ground = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
-        if (!CrisisArrivals.standable(level, ground) || Math.abs(ground.getY() - player.getBlockY()) > MAX_RISE
+        if (!CrisisArrivals.standable(level, ground) || Math.abs(ground.getY() - Mth.floor(center.y)) > MAX_RISE
                 || cliff(level, ground) || !unwatched(level, Vec3.atBottomCenterOf(ground), farthest)) {
             return Optional.empty();
         }
@@ -406,6 +548,16 @@ public final class HumanoidApproaches {
         if (follow != null) {
             follow.setBaseValue(Math.max(follow.getBaseValue(), farthest + WATCH_MARGIN));
         }
+        shunEaves(guest);
+    }
+
+    /** 活板门檐下每走一格多算这么多格路：绕一圈走得到就绕，只有这一条路时照样走。 */
+    private static final float EAVES_COST = 32;
+
+    static void shunEaves(Mob guest) {
+        // 原版把活板门那一格当成随便走，摊棚拿它搭檐、檐下是柜台时，寻路就领人翻柜台；
+        // 檐下净高不到 1.95 格，身子过不去，人在柜台前一直跳到超时（鬼市药摊，12-20）。
+        guest.setPathfindingMalus(PathType.TRAPDOOR, EAVES_COST);
     }
 
     private static void left(ServerPlayer player) {
