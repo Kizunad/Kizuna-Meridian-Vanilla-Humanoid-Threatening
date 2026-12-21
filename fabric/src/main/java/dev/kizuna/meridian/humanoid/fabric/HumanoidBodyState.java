@@ -57,6 +57,9 @@ public final class HumanoidBodyState {
     private final String regionSource;
     /** 出生时欠所在区域的元（待核 9）；恢复的身体由宿主按实体 NBT 填回。 */
     private HumanoidRegionDebt regionDebt = HumanoidRegionDebt.none();
+    /** 活动放出、还没交给区域的元；由 {@link HumanoidActivityReleases} 定期取走。 */
+    private QiInventory activityRelease = QiInventory.empty();
+    private Runnable activityReleaseListener = () -> { };
     private LumenExport lastExport;
     private CompletableFuture<LumenExport> lastExportWrite;
 
@@ -653,13 +656,44 @@ public final class HumanoidBodyState {
                 .setBodyCommand(command)
                 .build();
         byte[] payload = MeridianProtocol.encodeRequest(envelope);
-        byte[] result;
         if (command.hasSetAddonProgress()) {
-            result = commands.handleAddonProgress(bodyId, payload);
-        } else {
-            result = commands.handleActivity(TechniqueHost.CALLER_ID, payload);
+            return MeridianProtocol.decodeResponse(commands.handleAddonProgress(bodyId, payload));
         }
-        return MeridianProtocol.decodeResponse(result);
+        long before = currentBody().revision();
+        var response = MeridianProtocol.decodeResponse(commands.handleActivity(TechniqueHost.CALLER_ID, payload));
+        // 重发只拿回旧回执，身体版本不动；版本推进了才是这次真扣了账，放出的元只记这一次。
+        if (!response.hasFailure() && currentBody().revision() != before) {
+            holdActivityRelease(BodyProtobuf.fromInventory(command.getExecuteActivity().getReleasedQi()));
+        }
+        return response;
+    }
+
+    private void holdActivityRelease(QiInventory released) {
+        if (released.entries().isEmpty()) {
+            return;
+        }
+        activityRelease = QiInventory.combine(List.of(activityRelease, released));
+        activityReleaseListener.run();
+    }
+
+    void onActivityRelease(Runnable listener) {
+        // 攒着的元归哪只实体，由绑定身体的地方接上；接上之前已经攒下的补报一次。
+        activityReleaseListener = listener;
+        if (!activityRelease.entries().isEmpty()) {
+            listener.run();
+        }
+    }
+
+    /** 取走攒着的元：这具身体还欠区域的，先抵欠账，剩下的才交回区域。 */
+    QiInventory takeActivityRelease() {
+        return regionDebt.offset(drainActivityRelease());
+    }
+
+    /** 原数取走攒着的元，不抵欠账；永久退场时用，那里和身体剩余库存一起扣欠账。 */
+    QiInventory drainActivityRelease() {
+        QiInventory released = activityRelease;
+        activityRelease = QiInventory.empty();
+        return released;
     }
 
     BodyMessages.BodySnapshot snapshot() {

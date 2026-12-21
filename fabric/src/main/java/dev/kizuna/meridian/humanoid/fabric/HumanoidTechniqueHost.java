@@ -161,6 +161,8 @@ public final class HumanoidTechniqueHost implements TechniqueHostEntrypoint {
     public static void settleGuardIfNeeded(LivingEntity entity, HumanoidBodyState body) {
         if (HumanoidFabric.isReady() && !HumanoidFabric.isStopping() && hasGuardStamina(body)) {
             HumanoidFabric.enqueueRelease(entity, body.settle(HumanoidFabric.now()));
+            // 存盘时也走这里：守式付账放出的元跟着交掉，不留在没写进 NBT 的内存里。
+            HumanoidActivityReleases.flush(entity, body);
         }
     }
 

@@ -39,6 +39,8 @@ final class HumanoidRegionDebt {
 
     private double owed;
     private Take inFlight;
+    /** 在途那笔 Human 已经回过、实际取到的数（还没 persisted）；没回过是负数。同 ID 再问回的是同一个数。 */
+    private double inFlightTaken = -1;
     private final LinkedHashSet<String> unforgotten = new LinkedHashSet<>();
 
     private HumanoidRegionDebt(double owed) {
@@ -79,6 +81,15 @@ final class HumanoidRegionDebt {
             throw new IllegalStateException("上一笔取走还没确认");
         }
         inFlight = take;
+        inFlightTaken = -1;
+    }
+
+    /** 在途那笔 Human 回了取到多少（还没 persisted）：之后抵欠账只为这个数留额度，不再按请求的整笔留。 */
+    void taken(double qi) {
+        if (inFlight == null) {
+            throw new IllegalStateException("没有在途的取走");
+        }
+        inFlightTaken = Math.max(0, qi);
     }
 
     /** 在途那笔 Human 已确认：取到多少减多少，ID 转进待遗忘。 */
@@ -92,10 +103,39 @@ final class HumanoidRegionDebt {
         }
         unforgotten.add(inFlight.id());
         inFlight = null;
+        inFlightTaken = -1;
     }
 
     void forgotten(String id) {
         unforgotten.remove(id);
+    }
+
+    /** 又从区域拿了这么多（抽走别人的元，那份对方已经放回区域），之后照出生欠账一样逐笔还。 */
+    void owe(double qi) {
+        if (!Double.isFinite(qi) || qi < 0) {
+            throw new IllegalArgumentException("生人欠账必须是非负有限值：" + qi);
+        }
+        owed += qi;
+    }
+
+    /**
+     * 在世的身体放出的元先抵欠账：不抵的话，放回区域一份，退场时欠账还不上又作废一份，区域凭空多出来。
+     * 在途那笔区域可能已经扣了，给它留额度：Human 回过取到多少就留多少，没回过按请求的整笔留。
+     * 留多了的那部分会进区域、退场时欠账又还不上，所以回过就只留回的数。返回抵完剩下、要交回区域的部分。
+     */
+    QiInventory offset(QiInventory released) {
+        double total = released.totalQi();
+        double reserved = inFlight == null ? 0 : inFlightTaken >= 0 ? inFlightTaken : inFlight.amount();
+        double paid = Math.min(total, owed - reserved);
+        if (paid <= 0) {
+            return released;
+        }
+        owed -= paid;
+        if (owed < SETTLED_BELOW) {
+            owed = 0;
+        }
+        return total - paid < SETTLED_BELOW ? QiInventory.empty()
+                : released.takeProportionally(total - paid, Double.MAX_VALUE);
     }
 
     /**
@@ -125,6 +165,9 @@ final class HumanoidRegionDebt {
             take.putInt("block_x", inFlight.blockX());
             take.putInt("block_z", inFlight.blockZ());
             take.putDouble("amount", inFlight.amount());
+            if (inFlightTaken >= 0) {
+                take.putDouble("taken", inFlightTaken);
+            }
             tag.put("in_flight", take);
         }
         var ids = new ListTag();
@@ -152,6 +195,12 @@ final class HumanoidRegionDebt {
             debt.inFlight = new Take(take.getString("id").orElseThrow(), take.getString("dimension").orElseThrow(),
                     take.getInt("block_x").orElseThrow(), take.getInt("block_z").orElseThrow(),
                     take.getDouble("amount").orElseThrow());
+            if (take.contains("taken")) {
+                if (!has(take, "taken", Tag.TAG_DOUBLE)) {
+                    throw new IllegalArgumentException("生人欠账的在途取走字段类型无效");
+                }
+                debt.inFlightTaken = Math.max(0, take.getDouble("taken").orElseThrow());
+            }
         }
         ListTag ids = (ListTag) tag.get("unforgotten");
         for (int index = 0; index < ids.size(); index++) {

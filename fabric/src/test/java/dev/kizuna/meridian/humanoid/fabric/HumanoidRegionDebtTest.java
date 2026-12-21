@@ -52,6 +52,26 @@ public class HumanoidRegionDebtTest {
     }
 
     @Test
+    public void releasesPayTheDebtButLeaveRoomForWhatIsInFlight() {
+        // 放出的元先抵欠账；在途那笔没回过按请求的整笔留额度，回过只留实际取到的；owe 加欠账。
+        var debt = HumanoidRegionDebt.owing(100);
+        assertEquals(0, debt.offset(new QiInventory(List.of(new Qi(Qi.QiAttribute.FIRE, 30, 0.1)))).totalQi(), 1e-9);
+        assertEquals(70, debt.owed(), 1e-9);
+        debt.start(HumanoidRegionDebt.Take.fresh("minecraft:overworld", 1, 2, 70));
+        assertEquals(10, debt.offset(BODY.takeProportionally(10, Double.MAX_VALUE)).totalQi(), 1e-9);
+        assertEquals(70, debt.owed(), 1e-9);
+        debt.taken(20);
+        var loaded = HumanoidRegionDebt.load(debt.save());
+        assertEquals(5, loaded.offset(BODY.takeProportionally(55, Double.MAX_VALUE)).totalQi(), 1e-9);
+        assertEquals(20, loaded.owed(), 1e-9);
+        loaded.paid(20);
+        assertEquals(0, loaded.owed(), 0);
+        loaded.owe(12.5);
+        assertEquals(12.5, loaded.owed(), 0);
+        assertThrows(IllegalArgumentException.class, () -> loaded.owe(-1));
+    }
+
+    @Test
     public void malformedDebtIsRejectedNotTreatedAsNothingOwed() {
         var good = HumanoidRegionDebt.owing(10).save();
         var missing = good.copy();

@@ -281,3 +281,12 @@ git diff --check
 - **退场**：死亡、丢弃时，在途那笔再问一次（不再等 persisted），然后交回「余额 − 没还的欠账」，按各属性比例扣；余额不够就什么都不交，剩下的欠账作废，只记 debug 日志（刷怪笼旁会很多）。卸载、跨维不交回，欠账跟着实体 NBT（`meridian_humanoid.region_debt`）走。
 - **欠账不是取来的元**：Human 规定持有方 `persisted` 前不把取走的元记进身体；这里身体的元是出生就有的，取走只用来减欠账，也照这条规矩 `persisted` 之后才减。崩服时欠账和身体同存同丢，账对得上；唯一的缺口是「新的一笔取走已被 Human 写盘、实体 NBT 还没存到这笔 ID」时崩服，区域多扣这一笔（不超过一秒的余量速率）。
 - **测试**：`HumanoidRegionDebtGameTest`（出生欠账等于身体总元、逐笔还清时每一步「区域 + 身体 − 欠账」不变且 persisted 前不减、两次存盘后才遗忘；区域低于还账线暂停、回到线上接着还；还一半死只交回余额减欠账、一点没还就死不交回），单测 `HumanoidRegionDebtTest`（减账、存档往返、坏字段拒绝、退场按比例扣）、`HumanoidBodyGeneratorTest.regionDebtLineDefaultsWhenMissingAndRejectsOutOfRange`。还账走按实体换上的假区域，别的测试的生人碰不到它。释放交接和出资的夹具（`ReleaseCrashBeforeGameTest`、`InheritanceGameTest.elder`）测的不是欠账，先用 `AuditReproSupport.forgiveRegionDebt` 清掉。
+
+### 活动放出的元交回区域、另记欠账（12-21）
+
+以前生人出招、守式、附属改账（`BodyActivity.released_qi`）放出的元只记在身体私有的环境账里，既不进区域也不在死时交回，一场打斗打掉多少，世界里就少多少。现在：
+
+- **攒着、定时交**：活动真扣了账（宿主回执无失败、身体版本推进）才把这份元记进 `HumanoidBodyState` 攒着；同一请求重发只拿回旧回执、版本不动，不会记第二次。出招、守式、附属改账和恢复提交走同一处。`HumanoidActivityReleases` 每 100 刻合成一笔环境释放交出去；实体存盘前、停住年龄、换维度前也交一次，所以实体 NBT 里从来没有攒着没交的元。永久退场时和身体剩余库存合成一笔，照上节扣欠账。
+- **先抵欠账**：还欠着区域的身体，放出的元先抵欠账，抵完剩下的才交回区域；不这样，刷出来就打死的怪会让区域凭空多出它放出的那些。在途的那笔取走要留额度（区域可能已经扣了）：Human 回过取到多少就只留多少，还没回过按请求的整笔留。
+- **`HumanoidRegionDebts.owe(LivingEntity, double)`（公开）**：附属让生人从区域以外的地方收进元、而那份元的来源已经把它放回区域时（例如尸修「吸」把活人肺里的元收进尸丹，对方身体那边照常释放），用它把收进的量记成这只生人欠所在区域的账，之后照出生欠账逐笔取走还上；退场时没还清的照样从交回里扣。没有身体、没有区域的维度不记；区域一时查不到（Human 回失败）照记，还账时查不到会跳过、下次再还。
+- **测试**：`HumanoidRegionDebtGameTest` 加三条——同一请求发两次只交一次且先抵欠账、存盘前交掉攒着的、刷出来就出招再立刻打死区域不多不少（含攒着没交就死、交过再死、还账在途时出招）；`HumanoidTechniqueGameTest.qiSpentOnACastReturnsToTheRegion`（正式出招后区域在窗口内收回放出的元）；单测 `HumanoidRegionDebtTest.releasesPayTheDebtButLeaveRoomForWhatIsInFlight`。

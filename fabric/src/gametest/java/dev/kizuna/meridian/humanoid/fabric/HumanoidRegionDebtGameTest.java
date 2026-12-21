@@ -2,8 +2,15 @@ package dev.kizuna.meridian.humanoid.fabric;
 
 import static dev.kizuna.meridian.humanoid.fabric.HumanoidGameTestTicks.DEFAULT_TIMEOUT;
 
+import dev.kizuna.meridian.core.QiAccounting;
+import dev.kizuna.meridian.core.QiInventory;
 import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.RegionDraw;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
+import dev.kizuna.meridian.protocol.pb.ActivityMessages.BodyActivity;
+import dev.kizuna.meridian.protocol.pb.ActivityMessages.QiAccountChange;
+import dev.kizuna.meridian.protocol.pb.BodyMessages;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueHostRequest;
+import dev.kizuna.meridian.technique.server.TechniqueProtocol;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -122,6 +129,130 @@ public final class HumanoidRegionDebtGameTest {
             none.discard();
         }
         context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void activityReleaseIsHandedOverOnceAfterPayingTheDebt(GameTestHelper context) throws Exception {
+        // 活动放出的元：同一请求重发不再交一次；还欠着区域的先抵欠账，不欠了才进释放账本。
+        var region = new FakeRegion(STOCK, 1.0);
+        var entity = owingVillager(context, region);
+        try {
+            var body = body(entity);
+            double total = body.releaseInventory().totalQi();
+            var debt = body.regionDebt();
+            double born = debt.owed();
+            double first = spend(context, entity, 0.5);
+            HumanoidActivityReleases.flush(entity, body);
+            context.assertTrue(near(debt.owed(), born - first, total), "放出的元没有先抵欠账：原欠 " + born
+                    + "，放出 " + first + "，还欠 " + debt.owed());
+            context.assertTrue(released(entity) <= RELATIVE * total, "还欠着就把元交回了区域：" + released(entity));
+
+            region.rate = total;
+            HumanoidRegionDebts.step(entity, body);
+            HumanoidRegionDebts.step(entity, body);
+            context.assertTrue(debt.owed() == 0, "夹具要求欠账已还清：" + debt.owed());
+            double second = spend(context, entity, 0.5);
+            HumanoidActivityReleases.flush(entity, body);
+            HumanoidActivityReleases.flush(entity, body);
+            context.assertTrue(near(released(entity), second, total), "交回区域的不等于放出的一次：放出 " + second
+                    + "，交回 " + released(entity));
+            // 整笔账：区域少的 = 还在身体里的 + 没有别处可去的 0。
+            double kept = body.releaseInventory().totalQi();
+            context.assertTrue(near(region.stock + released(entity) + kept, STOCK, STOCK), "区域 + 交回的 + 身体变了");
+        } finally {
+            HumanoidRegionDebts.ledger(entity.getUUID(), null);
+            entity.discard();
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void activityReleaseIsHandedOverBeforeTheBodyIsSaved(GameTestHelper context) throws Exception {
+        // 攒着的元不进实体 NBT，所以存盘前必须先交掉，读回来才不会少。
+        var entity = owingVillager(context, new FakeRegion(STOCK, 1.0));
+        try {
+            var body = body(entity);
+            body.regionDebt(HumanoidRegionDebt.none());
+            double spent = spend(context, entity, 0.5);
+            context.assertTrue(released(entity) == 0, "还没到交回的时候就进了账本");
+            HumanoidFabric.beforeEntitySave(entity);
+            context.assertTrue(near(released(entity), spent, spent), "存盘前没交回攒着的元：" + released(entity));
+        } finally {
+            HumanoidRegionDebts.ledger(entity.getUUID(), null);
+            entity.discard();
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void spawnedAndKilledAtOnceLeavesTheRegionUnchanged(GameTestHelper context) throws Exception {
+        // 刷出来就出招、立刻打死：区域 + 交回的 = 出生前，不多不少。三种：攒着的元没交就死、交过再死、
+        // 还账的一笔取走在途（Human 回了取到多少但没 persisted）时出招再死。
+        for (int variant = 0; variant < 3; variant++) {
+            var region = new FakeRegion(STOCK, 1.0);
+            var entity = owingVillager(context, region);
+            try {
+                var body = body(entity);
+                double total = body.releaseInventory().totalQi();
+                if (variant == 2) {
+                    region.rate = total / 4;
+                    HumanoidRegionDebts.step(entity, body);
+                    context.assertTrue(body.regionDebt().inFlight().isPresent() && region.stock < STOCK,
+                            "夹具要求有一笔取走在途、区域已经扣了");
+                }
+                double spent = spend(context, entity, 0.5);
+                context.assertTrue(spent > 0, "出招没有放出元");
+                if (variant > 0) {
+                    HumanoidActivityReleases.flush(entity, body);
+                }
+                entity.remove(Entity.RemovalReason.KILLED);
+                double back = released(entity);
+                context.assertTrue(near(region.stock + back, STOCK, STOCK), "第 " + variant + " 种：区域 + 交回的不等于出生前："
+                        + "区域 " + region.stock + "，交回 " + back + "，出招放出 " + spent + "，身体 " + total);
+            } finally {
+                HumanoidRegionDebts.ledger(entity.getUUID(), null);
+                entity.discard();
+            }
+        }
+        context.succeed();
+    }
+
+    private static double spend(GameTestHelper context, LivingEntity entity, double share) {
+        // 经正式功法宿主提交一笔只放元的活动，同一个请求连发两次；返回放出的量。
+        var session = HumanoidTechniqueHost.prepare(entity);
+        var snapshot = session.body().snapshot();
+        var change = QiAccountChange.newBuilder();
+        BodyMessages.QiInventory stored = null;
+        for (var organ : snapshot.getOrganStatesList()) {
+            if (stored == null && organ.getBuffer().getEntriesCount() > 0) {
+                stored = organ.getBuffer();
+                change.setOrganId(organ.getId());
+            }
+        }
+        for (var meridian : snapshot.getMeridianStatesList()) {
+            if (stored == null && meridian.getLumenQi().getEntriesCount() > 0) {
+                stored = meridian.getLumenQi();
+                change.setLumenId(meridian.getId());
+            }
+        }
+        context.assertTrue(stored != null, "身体里没有能放的元");
+        QiInventory before = BodyProtobuf.fromInventory(stored);
+        QiInventory released = before.takeProportionally(before.totalQi() * share, Double.MAX_VALUE);
+        var request = TechniqueHostRequest.newBuilder()
+                .setEntityUuid(entity.getStringUUID())
+                .setRequestId(UUID.randomUUID().toString())
+                .setExpectedRevision(session.body().currentBody().revision())
+                .setActivity(BodyActivity.newBuilder()
+                        .addAccounts(change.setExpected(stored)
+                                .setReplacement(BodyProtobuf.toInventory(QiAccounting.debit(before, released))))
+                        .setReleasedQi(BodyProtobuf.toInventory(released)))
+                .build();
+        for (int sent = 0; sent < 2; sent++) {
+            var response = TechniqueProtocol.decodeHostResponse(new HumanoidTechniqueHost()
+                    .exchange(TechniqueProtocol.encodeHost(request)));
+            context.assertTrue(response.hasActivity(), "第 " + (sent + 1) + " 次提交没有成功：" + response);
+        }
+        return released.totalQi();
     }
 
     private static LivingEntity owingVillager(GameTestHelper context, FakeRegion region) {

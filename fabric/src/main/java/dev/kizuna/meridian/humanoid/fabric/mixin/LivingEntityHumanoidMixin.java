@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.humanoid.fabric.mixin;
 
 import dev.kizuna.meridian.humanoid.fabric.BirthVolumes;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidActivityReleases;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidBodyState;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidTechniqueHost;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidBirthPlan;
@@ -118,6 +119,9 @@ public abstract class LivingEntityHumanoidMixin implements HumanoidEntityAccess 
     public void meridian$humanoidBody(HumanoidBodyState state) {
         // 宿主完成快照校验后才发布实体级引用。
         meridian$body = state;
+        if (state != null) {
+            HumanoidActivityReleases.bind((LivingEntity) (Object) this, state);
+        }
         meridian$dimensionTransferred = false;
         if (state != null && meridian$birthPlan != null && !meridian$birthPlan.recordsExplicitEggBirth()) {
             meridian$birthPlan = null;

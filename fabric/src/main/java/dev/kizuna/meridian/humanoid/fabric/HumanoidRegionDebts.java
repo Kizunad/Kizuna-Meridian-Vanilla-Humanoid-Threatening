@@ -24,7 +24,7 @@ import java.util.UUID;
  *   <li>退场时交回「余额 − 没还的欠账」；不够就不交，剩下的作废，只记 debug 日志（刷怪笼旁会很多）。</li>
  * </ul>
  */
-final class HumanoidRegionDebts {
+public final class HumanoidRegionDebts {
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(HumanoidRegionDebts.class);
     static final int PERIOD_TICKS = 100;
     static final int MAX_UNFORGOTTEN = 180;
@@ -74,6 +74,28 @@ final class HumanoidRegionDebts {
         OWING.add(entity);
         for (String id : body.regionDebt().unforgotten()) {
             FORGET_AFTER.putIfAbsent(id, saves);
+        }
+    }
+
+    /**
+     * 这只实体又从所在区域拿了 qi 这么多元（例如把别人放回区域的元收进自己身体），记成欠账，之后逐笔取走还上。
+     * 没有身体的不记；没有区域的维度本来就没处还，也不记。
+     * 区域一时查不到（Human 回失败，例如开服头几百刻）照记：元已经进了身体，不记就凭空多出来；还账时查不到会自己跳过。
+     */
+    public static void owe(LivingEntity entity, double qi) {
+        HumanoidBodyState body = entity instanceof HumanoidEntityAccess access ? access.meridian$humanoidBody() : null;
+        if (body == null || qi <= 0 || !regionPresentOrUnknown(entity)) {
+            return;
+        }
+        body.regionDebt().owe(qi);
+        track(entity, body);
+    }
+
+    private static boolean regionPresentOrUnknown(LivingEntity entity) {
+        try {
+            return HumanoidFabric.region(entity).inventory().regionPresent();
+        } catch (HumanoidEnvironmentClient.Unavailable unavailable) {
+            return true;
         }
     }
 
@@ -150,6 +172,8 @@ final class HumanoidRegionDebts {
         if (taken.persisted()) {
             debt.paid(taken.qi());
             FORGET_AFTER.put(take.id(), saves);
+        } else {
+            debt.taken(taken.qi());
         }
     }
 

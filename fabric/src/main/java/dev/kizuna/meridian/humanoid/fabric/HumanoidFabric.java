@@ -144,6 +144,7 @@ public final class HumanoidFabric implements ModInitializer {
         volumesChecked = false;
         HumanoidTechniqueHost.clear();
         HumanoidRegionDebts.clear();
+        HumanoidActivityReleases.clear();
         activeServer = null;
     }
 
@@ -158,6 +159,7 @@ public final class HumanoidFabric implements ModInitializer {
         if (worldState == null) {
             return;
         }
+        HumanoidActivityReleases.tick();
         HumanoidRegionDebts.tick();
         // 释放调用必须在主线程进行；失败项在下一个服务器 tick 或重启后重试。
         worldState.retry();
@@ -312,6 +314,7 @@ public final class HumanoidFabric implements ModInitializer {
             if (body != null) {
                 String sourceDimensionId = source.level().dimension().identifier().toString();
                 enqueueRelease(living, body.prepareDimensionTransfer(sourceDimensionId, now));
+                HumanoidActivityReleases.flush(living, body);
             }
         } catch (RuntimeException failure) {
             report(living, failure);
@@ -360,6 +363,7 @@ public final class HumanoidFabric implements ModInitializer {
             String dimensionId = living.level().dimension().identifier().toString();
             enqueueRelease(living, body.selectDimension(dimensionId, now));
             enqueueRelease(living, body.settle(now));
+            HumanoidActivityReleases.flush(living, body);
         } catch (RuntimeException failure) {
             report(living, failure);
         }
@@ -412,7 +416,8 @@ public final class HumanoidFabric implements ModInitializer {
             // 结算损耗和身体剩余库存合并成一条 RegionRelease，避免同一实体产生多笔释放。
             QiInventory settledLoss = settleRemovedBody(entity, body);
             worldState.archiveDonations(entity, body.currentBody());
-            QiInventory released = QiInventory.combine(List.of(settledLoss, body.releaseInventory()));
+            QiInventory released = QiInventory.combine(List.of(settledLoss,
+                    body.drainActivityRelease(), body.releaseInventory()));
             // 出生时欠区域的那部分没还清的，交回时扣掉（待核 9）。
             enqueueRelease(entity, HumanoidRegionDebts.removed(living, body, released));
         } catch (RuntimeException failure) {
@@ -456,6 +461,7 @@ public final class HumanoidFabric implements ModInitializer {
         }
         try {
             enqueueRelease(living, body.pauseAging(now()));
+            HumanoidActivityReleases.flush(living, body);
         } catch (RuntimeException failure) {
             report(living, failure);
         }

@@ -86,6 +86,11 @@ public final class HumanoidTechniqueGameTest {
     private static final double BEYOND_CATALOG_REACH = 3.5;
     /** 默认兵器长度表里斧的长度：持兵器的式起手距离和判定一样加上它。 */
     private static final double AXE_LENGTH = 0.7;
+    /** 区域每 600 刻入一次账，等两个窗口还有余。 */
+    private static final int REGION_TIMEOUT = 2_400;
+    private static final int REGION_FAR = 240_000;
+    private static final double RETURN_TOLERANCE = 1e-6;
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(HumanoidTechniqueGameTest.class);
     private static final double REACH_EPSILON = 1e-9;
     /** 来袭打击的出手距离；铁剑长 1、三叉戟长 1.6（默认兵器长度表）。 */
     private static final double INCOMING_STRIKE_DISTANCE = 2.0;
@@ -1070,6 +1075,60 @@ public final class HumanoidTechniqueGameTest {
         HumanoidTechniqueHost.removed(mob);
         assertMovementSpeed(context, mob, originalSpeed);
         context.succeed();
+    }
+
+    @GameTest(maxTicks = REGION_TIMEOUT, environment = TECHNIQUE_BATCH)
+    public void qiSpentOnACastReturnsToTheRegion(GameTestHelper context) {
+        // 真起一式要花元的：花掉的在下一个区域窗口原数进所在区域。放到没有别的用例的远处看，那片区域的数才干净。
+        var level = context.getLevel();
+        var at = new BlockPos(REGION_FAR, context.absolutePos(BlockPos.ZERO).getY(), REGION_FAR);
+        level.setChunkForced(at.getX() >> 4, at.getZ() >> 4, true);
+        context.startSequence().thenWaitUntil(() -> context.assertTrue(level.isPositionEntityTicking(at)
+                && level.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.containing(at).pack()), "远处的区块还没加载"))
+                .thenExecute(() -> {
+            Vindicator mob = prepared(context);
+            LivingEntity target = target(context);
+            mob.setNoGravity(true /* noGravity */);
+            double stored = body(mob).totalQi();
+            String used = castCostingQi(mob, target);
+            double spent = stored - body(mob).totalQi();
+            context.assertTrue(used != null && spent > EPSILON, "没有一式起得了手又花元：" + used + " 花 " + spent);
+            mob.setPos(Vec3.atBottomCenterOf(at));
+            double before = regionQi(mob);
+            LOGGER.info("出招耗元：{} 花 {}，区域 {}", used, spent, before);
+            context.succeedWhen(() -> {
+                double gained = regionQi(mob) - before;
+                context.assertTrue(gained >= spent - RETURN_TOLERANCE, "花掉的元没回区域：" + used + " 花 " + spent
+                        + "，区域多了 " + gained);
+                mob.discard();
+            });
+        });
+    }
+
+    private static String castCostingQi(Vindicator mob, LivingEntity target) {
+        // 从它会的式里找一个起手就花元的；哪一式花元由目录定，用例不写死。
+        var registry = TechniqueFabric.service().registry();
+        for (var known : progress(mob).getKnownList()) {
+            var definition = registry.find(known.getTechnique()).orElse(null);
+            if (definition == null || definition.getCost().getQiCount() == 0) {
+                continue;
+            }
+            double before = body(mob).totalQi();
+            var outcome = TechniqueFabric.service().cast(mob.getUUID(), CastRequest.newBuilder()
+                    .setBodyId(snapshot(mob).getId())
+                    .setTechnique(known.getTechnique())
+                    .setTargetId(target.getStringUUID())
+                    .setCastId(UUID.randomUUID().toString())
+                    .build());
+            if (outcome.getPhase() == CastPhase.WARMUP && body(mob).totalQi() < before) {
+                return known.getTechnique().getId();
+            }
+        }
+        return null;
+    }
+
+    private static double regionQi(LivingEntity mob) {
+        return HumanoidFabric.region(mob).inventory().entries().stream().mapToDouble(entry -> entry.amount()).sum();
     }
 
     private static TechniqueHost.EffectSubmission impulse(LivingEntity target) {
