@@ -6,6 +6,7 @@ import dev.kizuna.meridian.humanoid.server.HumanoidTier;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.testing.RecordingConnection;
 import dev.kizuna.meridian.technique.fabric.testing.TestPlayers;
+import dev.kizuna.meridian.technique.server.TechniqueState;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -60,6 +61,9 @@ public final class HumanoidRetreatShotGameTest {
     private static final double THROW_SLACK = 0.05;
     /** 破门卷的打击式：玩家会它、它又不在冷却，战力就压过生物，生物才会撤退。 */
     private static final String READY_STRIKE = "meridian_door_breaker:knock";
+    /** 行商的腿法卷：女巫抽到它就会防守腿法。 */
+    private static final String PEDDLER_ROAD = "meridian_peddler:road";
+    private static final String PEDDLER_PREFIX = "meridian_peddler:";
     private static final List<String> CHANNELS = List.of("meridian:body_view", "meridian:gathering_response",
             "meridian:opening_response", "meridian_human:control", "meridian_progression:event",
             "kizuna_players_animation:play", "kizuna_players_animation:stop");
@@ -74,6 +78,13 @@ public final class HumanoidRetreatShotGameTest {
     public void retreatingWitchStillThrows(GameTestHelper test) {
         // 固定游炁档：凡人档的女巫完全归原版管，从不撤退。
         watch(test, EntityTypes.WITCH, HumanoidTier.WANDERING_QI, START_DISTANCE);
+    }
+
+    @GameTest(maxTicks = TIMEOUT, structure = FIELD, environment = "meridian_humanoid_test:retreat_shot_witch")
+    public void kickTrainedWitchThrowsInsteadOfKickingWhileRetreating(GameTestHelper test) {
+        // 生来学了行商腿法的女巫：空地上玩家钉着不动，既没堵她也没追她，撤退时不迎上去出腿，照样边退边掷。
+        // 12-21 的红单就是这一卷：一式踢完接下一式，踢的时候手占着，二百多 tick 一瓶没掷。
+        watch(test, EntityTypes.WITCH, HumanoidTier.WANDERING_QI, START_DISTANCE, PEDDLER_ROAD);
     }
 
     @GameTest(maxTicks = TIMEOUT, structure = FIELD, environment = "meridian_humanoid_test:retreat_shot_witch_far")
@@ -187,15 +198,21 @@ public final class HumanoidRetreatShotGameTest {
     }
 
     private static void watch(GameTestHelper test, EntityType<? extends Mob> type, HumanoidTier tier, double distance) {
+        watch(test, type, tier, distance, null);
+    }
+
+    private static void watch(GameTestHelper test, EntityType<? extends Mob> type, HumanoidTier tier, double distance,
+                              String volume) {
         // 玩家持铁剑、一式就绪，站着不动；生物每 tick 只要还在撤退、控制还在大脑手里，这时新出现的箭或药瓶才算数，
         // 免得把还没撤退、或退无可退交还原版时射的当成边退边射。
         var field = new Field(test);
         var player = field.player;
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_SWORD));
         TechniqueFabric.service().learn(player.getUUID(), READY_STRIKE);
-        Mob mob = field.spawn(type, tier, distance);
+        Mob mob = field.spawn(type, tier, distance, volume);
         Set<Integer> seen = new HashSet<>();
         int[] count = new int[2];
+        String[] kicked = {null};
         double[] farthest = new double[1];
         double[] turned = new double[1];
         boolean[] splashed = new boolean[1];
@@ -211,6 +228,11 @@ public final class HumanoidRetreatShotGameTest {
             near[0] = retreating && !before[0] ? Math.min(apart, NEARBY) : near[0];
             near[1] = retreating ? Math.max(near[1], near[0] - apart) : near[1];
             before[0] = retreating;
+            if (volume != null && retreating && kicked[0] == null) {
+                kicked[0] = HumanoidTechniqueHost.activeTechnique(mob).filter(id -> id.startsWith(PEDDLER_PREFIX))
+                        .map(id -> "第 " + test.getTick() + " tick 起手 " + id + "，离玩家 " + String.format("%.2f", apart) + " 格")
+                        .orElse(null);
+            }
             for (Projectile shot : shots(test, mob)) {
                 if (seen.add(shot.getId())) {
                     count[1] += retreating ? 1 : 0;
@@ -223,8 +245,13 @@ public final class HumanoidRetreatShotGameTest {
         });
         test.runAfterDelay(WATCH_TICKS, () -> {
             field.connection.disconnectFromClient();
+            boolean learned = volume == null || knows(mob, volume);
             mob.discard();
             test.assertTrue(count[0] > MINIMUM_RETREAT_TICKS, type + " 没有撤退，这条用例没测到东西：撤退 " + count[0] + " tick");
+            if (volume != null) {
+                test.assertTrue(learned, type + " 没学到 " + volume + "，这条用例没测到东西");
+                test.assertTrue(kicked[0] == null, type + " 没被堵也没被追，撤退时却迎上去出腿：" + kicked[0]);
+            }
             test.assertTrue(count[1] > 0 || type == EntityTypes.VINDICATOR, type + " 撤退了 " + count[0] + " tick，一次也没有射出或掷出");
             test.assertTrue(turned[0] < FACING_LIMIT, type + " 出手时身体偏开玩家 " + turned[0] + " 度");
             test.assertTrue(near[1] < CLOSING_LIMIT, type + " 撤退时反而朝玩家靠近了 " + near[1] + " 格");
@@ -238,7 +265,14 @@ public final class HumanoidRetreatShotGameTest {
         });
     }
 
-    private static List<Projectile> shots(GameTestHelper test, Mob mob) {
+    private static boolean knows(Mob mob, String volume) {
+        // 卷里的式全学会了。
+        var state = HumanoidTechniqueHost.prepare(mob).body().currentBody();
+        var known = TechniqueState.read(state).getKnownList().stream().map(entry -> entry.getTechnique()).toList();
+        return known.containsAll(TechniqueFabric.service().registry().findVolume(volume).orElseThrow().getTechniquesList());
+    }
+
+        private static List<Projectile> shots(GameTestHelper test, Mob mob) {
         // 刚离手、还在生物身边的箭和药瓶。
         return test.getLevel().getEntitiesOfClass(Projectile.class, mob.getBoundingBox().inflate(START_DISTANCE),
                 shot -> shot.getOwner() == mob);
@@ -271,11 +305,19 @@ public final class HumanoidRetreatShotGameTest {
         }
 
         private Mob spawn(EntityType<? extends Mob> type, HumanoidTier tier, double distance) {
-            // 放在玩家正南 distance 格，盯上玩家。
+            return spawn(type, tier, distance, null);
+        }
+
+        private Mob spawn(EntityType<? extends Mob> type, HumanoidTier tier, double distance, String volume) {
+            // 放在玩家正南 distance 格，盯上玩家；给了卷就换掉出生随机抽的外卷，入世界时照这卷学。
             var level = test.getLevel();
             Mob mob = type.create(level, EntitySpawnReason.COMMAND);
             mob.snapTo(centre.x, centre.y, centre.z + distance, 180, 0);
             HumanoidSpeciesBirths.birth(mob, tier);
+            if (volume != null) {
+                ((HumanoidEntityAccess) mob).meridian$birthVolumes(
+                        new BirthVolumes(tier, List.of(volume), BirthVolumes.Equipment.PENDING));
+            }
             if (type == EntityTypes.PILLAGER) {
                 mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.CROSSBOW));
             }

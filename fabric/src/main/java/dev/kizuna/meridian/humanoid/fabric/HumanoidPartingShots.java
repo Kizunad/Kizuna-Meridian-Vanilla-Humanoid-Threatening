@@ -153,6 +153,11 @@ public final class HumanoidPartingShots {
         return Optional.of(spacing());
     }
 
+    /** 撤退时靠投掷还手的（女巫）：撤退里不为防守式站住迎上去。 */
+    static boolean throwsWhileRetreating(Mob mob) {
+        return weapon(mob) == Weapon.THROWN;
+    }
+
     /** 正守着上面那条距离带，对手也还活着、看得见、不是自己人：可以接着守。 */
     static boolean keepsSpacing(Witch witch, HumanoidMind mind) {
         return spaced(mind.directive()) && mind.opponent()

@@ -376,10 +376,13 @@ public final class HumanoidTechniqueHost implements TechniqueHostEntrypoint {
 
     static boolean castingWayfarer(LivingEntity entity) {
         // 行矢施放时要继续检查承接窗口，出手段结束前暂停导航；不改变其他功法的移动策略。
+        return activeTechnique(entity).filter(id -> id.startsWith(HumanoidWayfarerAi.PREFIX)).isPresent();
+    }
+
+    static Optional<String> activeTechnique(LivingEntity entity) {
+        // 当前施放的式 id；同样只读已发布会话，没有会话或不在施放时为空。
         return publishedProgress(entity).filter(TechniqueProgress::hasActiveCast)
-                .map(progress -> progress.getActiveCast().getRequest().getTechnique().getId())
-                .filter(id -> id.startsWith(HumanoidWayfarerAi.PREFIX))
-                .isPresent();
+                .map(progress -> progress.getActiveCast().getRequest().getTechnique().getId());
     }
 
     static boolean castingGuard(LivingEntity entity) {

@@ -275,7 +275,10 @@ public final class HumanoidBrain {
         }
         var incoming = HumanoidStrikeEstimates.incoming(mob, body, opponent);
         var circumstances = combatCircumstances(mob, mind, stance, self);
-        if (HumanoidRepertoires.peddlerCanDefend(readout)) {
+        // 12-22：投药的女巫撤退时靠边退边掷还手，生来会行商腿法也不站住迎上去出腿——迎上去的那一式从起手到收势都占着手，
+        // 一式接一式地踢就一瓶也掷不出。真被堵住或被追着时照旧出腿。
+        if (HumanoidRepertoires.peddlerCanDefend(readout)
+                && !(stance == HumanoidAssessment.Stance.RETREAT && HumanoidPartingShots.throwsWhileRetreating(mob))) {
             circumstances.add(Encounter.Circumstance.DEFENSIVE_STRIKE);
         }
         if (self.condition().armStrengthRatio() < config.assessment().retreat().armStrengthRatio()) {
