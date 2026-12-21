@@ -74,6 +74,8 @@ public final class HumanoidGameTest {
     private static final int BACKOFF_WINDOW_TICKS = 200;
     /** 失败后按 20、40、80 tick 退避，窗口里应只寻四五次。 */
     private static final int MAX_BACKOFF_PATHS = 8;
+    /** 离地追击用例里对手隔开的格数，在默认 8 格场地以内。 */
+    private static final int FOLLOW_OPPONENT_BLOCKS = 4;
     private static final UUID RESTORED_CLOCK_ENTITY_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
     private static final UUID VANILLA_DAMAGE_ENTITY_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
     private static final UUID PLAYER_ATTACK_ENTITY_ID = UUID.fromString("00000000-0000-0000-0000-000000000005");
@@ -701,6 +703,33 @@ public final class HumanoidGameTest {
         }
         mob.discard();
         context.assertTrue(paths <= MAX_BACKOFF_PATHS, "走不到的落点 " + BACKOFF_WINDOW_TICKS + " tick 里寻路 " + paths + " 次");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void airborneFollowRepathsOnLandingWithoutBackoff(GameTestHelper context) {
+        // 刚放下、还没落地的 NPC 第一次寻路拿到空路径：那是原版离地不寻路，不是走不到。
+        // 不能记成失败退避 20 tick，落地的下一 tick 就要有路追过去（Villager-Fist xbow_guard 偶发站桩即此）。
+        Mob mob = context.spawn(EntityTypes.VINDICATOR, SPAWN_X, SPAWN_Y, SPAWN_Z);
+        Mob opponent = context.spawn(EntityTypes.VINDICATOR, SPAWN_X, SPAWN_Y, SPAWN_Z + FOLLOW_OPPONENT_BLOCKS);
+        disableAi(mob);
+        disableAi(opponent);
+        var mind = new HumanoidMind();
+        mind.engage(opponent);
+        int start = mob.tickCount;
+        mob.setOnGround(false);
+        HumanoidMotion.apply(mob, mind, HumanoidMotion.Directive.FOLLOWING, HumanoidGoalAdapter.SPEEDS);
+        boolean airbornePath = mob.getNavigation().getPath() != null;
+        int airborneFailures = mind.pathFailures();
+        mob.tickCount = start + 1;
+        mob.setOnGround(true);
+        HumanoidMotion.apply(mob, mind, HumanoidMotion.Directive.FOLLOWING, HumanoidGoalAdapter.SPEEDS);
+        var landed = mob.getNavigation().getPath();
+        mob.discard();
+        opponent.discard();
+        context.assertTrue(!airbornePath, "离地时原版导航竟给了路径，用例前提不成立");
+        context.assertTrue(airborneFailures == 0, "离地的空路径被记成走不到：" + airborneFailures + " 次");
+        context.assertTrue(landed != null && landed.canReach(), "落地下一 tick 没有寻到追对手的路");
         context.succeed();
     }
 

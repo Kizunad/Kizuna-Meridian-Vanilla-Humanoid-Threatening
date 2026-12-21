@@ -11,6 +11,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.level.pathfinder.Path;
@@ -176,8 +177,19 @@ final class HumanoidMotion {
 
     private static void pathed(Mob mob, HumanoidMind mind) {
         // 刚发起的寻路：有路且能到终点才算找到。
+        // 离地时原版地面导航根本不寻路、只给空路径，这不是走不到；记成失败会退避 20 tick，落地后站着不追。
+        // 这一次不记，落地后的下一 tick 照常重寻。
         Path path = mob.getNavigation().getPath();
+        if (path == null && cannotPlanYet(mob)) {
+            return;
+        }
         mind.pathed(mob.tickCount, path != null && path.canReach());
+    }
+
+    private static boolean cannotPlanYet(Mob mob) {
+        // 与原版地面导航 canUpdatePath 同口径：不在地上、不在液体里、也没骑乘时它不寻路。
+        return mob.getNavigation() instanceof GroundPathNavigation
+                && !mob.onGround() && !mob.isInLiquid() && !mob.isPassenger();
     }
 
     private static boolean probedOver(PathNavigation navigation) {
