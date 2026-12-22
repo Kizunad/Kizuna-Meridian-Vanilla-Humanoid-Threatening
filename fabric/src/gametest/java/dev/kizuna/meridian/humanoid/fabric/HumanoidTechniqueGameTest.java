@@ -93,6 +93,7 @@ public final class HumanoidTechniqueGameTest {
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(HumanoidTechniqueGameTest.class);
     private static final double REACH_EPSILON = 1e-9;
     /** 来袭打击的出手距离；铁剑长 1、三叉戟长 1.6（默认兵器长度表）。 */
+    private static final double SIDE_DEGREES = 90;
     private static final double INCOMING_STRIKE_DISTANCE = 2.0;
     /** 出手距离之外、加上剑长之内。 */
     private static final double SWORD_IN_REACH = 2.5;
@@ -284,6 +285,26 @@ public final class HumanoidTechniqueGameTest {
         self.snapTo(at.x, at.y, at.z + TRIDENT_ONLY_REACH, 0, 0);
         context.assertTrue(!HumanoidStrikeEstimates.covers(self, caster, offHandCast, strike),
                 "副手持剑起手，却按主手三叉戟的长度算了来袭范围");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT, environment = TECHNIQUE_BATCH)
+    public void incomingSideStrikeIsExpectedOnTheSideItSwingsTo(GameTestHelper context) {
+        // 向右打、副手镜像的式：站在对面左手边的人，只在对面用副手出招时算挨得着。
+        Vec3 at = Vec3.atBottomCenterOf(context.absolutePos(new BlockPos(ORIGIN, ORIGIN, ORIGIN)));
+        Zombie caster = standing(context, at);
+        Zombie self = standing(context, at.add(INCOMING_STRIKE_DISTANCE / 2, 0, 0));
+        var strike = WeaponStrike.newBuilder()
+                .setShape(StrikeShape.SECTOR)
+                .setDistance(Quantity.newBuilder().setValue(INCOMING_STRIKE_DISTANCE).setUnit(Unit.METER))
+                .setAngle(Quantity.newBuilder().setValue(SIDE_DEGREES).setUnit(Unit.DEGREE))
+                .setFacingOffset(Quantity.newBuilder().setValue(SIDE_DEGREES).setUnit(Unit.DEGREE))
+                .setMirrorByHand(true /* mirrorByHand */)
+                .build();
+        var offHand = ActiveCast.newBuilder().setSelectedHand(Hand.OFF_HAND).build();
+        var mainHand = ActiveCast.newBuilder().setSelectedHand(Hand.MAIN_HAND).build();
+        context.assertTrue(HumanoidStrikeEstimates.covers(self, caster, offHand, strike), "副手往左打，左边的人没当回事");
+        context.assertTrue(!HumanoidStrikeEstimates.covers(self, caster, mainHand, strike), "主手往右打，左边的人也在躲");
         context.succeed();
     }
 
