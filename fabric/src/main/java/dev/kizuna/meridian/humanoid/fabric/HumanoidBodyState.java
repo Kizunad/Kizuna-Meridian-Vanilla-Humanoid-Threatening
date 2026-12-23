@@ -7,6 +7,8 @@ import dev.kizuna.meridian.core.QiInventory;
 import dev.kizuna.meridian.core.TimeCursor;
 import dev.kizuna.meridian.human.fabric.HumanGuardStamina;
 import dev.kizuna.meridian.human.server.HumanAgingRules;
+import dev.kizuna.meridian.human.server.HumanTrainingMigration;
+import dev.kizuna.meridian.human.server.HumanTrainingRules;
 import dev.kizuna.meridian.humanoid.server.HumanoidBodyGenerator;
 import dev.kizuna.meridian.humanoid.server.HumanoidDamagePolicy;
 import dev.kizuna.meridian.humanoid.server.HumanoidSpecies;
@@ -116,6 +118,31 @@ public final class HumanoidBodyState {
                 installedContent.recipes(), (caller, body, plan) -> Optional.empty(),
                 installedContent.actions(), installedContent.openings(), DEBUG_CALLER_ID::equals,
                 HumanoidDamagePolicy.forSpecies(species));
+        migrateTraining();
+    }
+
+    private void migrateTraining() {
+        // 人体模板 NPC 的训练肌肉跟上服务端当前训练配置：老存档补上缺失的定义，改过配置的整块替换。
+        BodySnapshot current = store.find(new BodyId(bodyId)).orElseThrow();
+        MeridianMessages.SetTissueTraining training = HumanTrainingMigration.outdated(current,
+                HumanTrainingRules.configured().training());
+        if (training.getTissuesCount() == 0) {
+            return;
+        }
+        var command = MeridianMessages.BodyCommand.newBuilder()
+                .setBodyId(bodyId)
+                .setExpectedRevision(current.revision())
+                .setSetTissueTraining(training)
+                .build();
+        var request = MeridianMessages.RequestEnvelope.newBuilder()
+                .setProtocolVersion(MeridianProtocol.VERSION)
+                .setRequestId("humanoid_tissue_training_" + UUID.randomUUID())
+                .setBodyCommand(command)
+                .build();
+        var response = commands.handleTissueTraining(bodyId, request);
+        if (response.hasFailure()) {
+            throw new HumanoidHealthFailure(response.getFailure().getCode());
+        }
     }
 
     private MeridianMessages.TimeAdvancePlan timeAdvancePlan(BodySnapshot body) {
@@ -611,7 +638,11 @@ public final class HumanoidBodyState {
             throw new HumanoidHealthFailure(MeridianMessages.FailureCode.ACCESS_DENIED);
         }
         targetMillis = Math.max(targetMillis, now.getElapsedMillis());
-        submit(request);
+        // 宿主做功入口：带训练标记的近战做功同时给训练肌肉记负荷，普通命令入口会拒绝它；走对象版，不编解码。
+        MeridianMessages.ResponseEnvelope response = commands.handleExertion(bodyId, request);
+        if (response.hasFailure()) {
+            throw new HumanoidHealthFailure(response.getFailure().getCode());
+        }
     }
 
     MeridianMessages.ResponseEnvelope applyTechnique(TechniqueHostRequest request) {

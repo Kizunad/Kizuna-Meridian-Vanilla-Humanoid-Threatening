@@ -1,8 +1,10 @@
 package dev.kizuna.meridian.humanoid.server;
 
+import dev.kizuna.meridian.human.server.HumanTrainingRules;
 import dev.kizuna.meridian.protocol.pb.AddonMessages;
 import dev.kizuna.meridian.protocol.pb.BodyMessages;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.MeridianOpeningStage;
+import dev.kizuna.meridian.protocol.pb.BodyMessages.TissueTraining;
 import dev.kizuna.meridian.qivariants.server.QiVariantRegistry;
 import dev.kizuna.meridian.qivariants.server.QiVariantsContent;
 import dev.kizuna.meridian.server.AddonRegistry;
@@ -30,6 +32,9 @@ import static org.junit.Assert.assertTrue;
 public class HumanoidEvokerOpeningTest {
     // 基准是加唤魔者补开之前，用本类同一套用例写出的（C6c 第 2 段）：一行一个用例，键、快照摘要、开脉位图。
     // 以后有意改出生规则，要用改动前的生成器重写这份基准。
+    // 2026-12-22 重写过一次摘要列：年少训练让 Human 肌肉训练定义多了爆发、力竭、年少五个字段，出生快照字节随之变了。
+    // 重写时先核过：清掉这五个字段后每行摘要都和旧基准一致，开脉位图列和补开行原样保留。
+    // 这五个字段的取值由 musclesCarryHumanTrainingRulesAndNothingElseDoes 单独看住。
     private static final String FIXTURE = "evoker-opening-births.txt";
     private static final long WORLD_SEED = 987654321L;
     private static final int RULE_SEEDS = 200;
@@ -106,6 +111,27 @@ public class HumanoidEvokerOpeningTest {
             }
         }
         assertTrue("基准里没有补开的出生，测不到补开分支", filled > 0);
+    }
+
+    @Test
+    public void musclesCarryHumanTrainingRulesAndNothingElseDoes() {
+        // 年少训练的五个字段是 Human 配置声明的规则，不按出生年龄写：每种出生的训练肌肉都和配置一致，
+        // 没有训练定义的组织一个也不带。配置里这五个值都非零，丢了任何一个这里都会红。
+        TissueTraining rules = HumanTrainingRules.defaults().training();
+        assertTrue("Human 配置缺年少训练字段", rules.getBurstMaximumGrowth() > 0 && rules.getExhaustionFatigueRatio() > 0
+                && rules.getExhaustionLoadMultiplier() > 0 && rules.getYouthAgeLimitSeconds() > 0
+                && rules.getYouthLoadMultiplier() > 0);
+        for (Case value : fixtureCases()) {
+            int trained = 0;
+            for (BodyMessages.TissueDefinition tissue : generate(value).getStructure().getTissuesList()) {
+                if (!tissue.hasTraining()) {
+                    continue;
+                }
+                trained++;
+                assertEquals(value.key() + " " + tissue.getId() + " 训练定义和 Human 配置不同", rules, tissue.getTraining());
+            }
+            assertTrue(value.key() + " 没有训练肌肉", trained > 0);
+        }
     }
 
     private static void assertOnlyEvokerElementAdded(Case value, BodyMessages.BodySnapshot body, long before,

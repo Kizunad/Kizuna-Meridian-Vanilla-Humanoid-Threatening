@@ -65,7 +65,8 @@
       "dev.kizuna.meridian.humanoid.fabric.HumanoidClosedMeridianGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidTimingGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidRetreatShotGameTest",
-      "dev.kizuna.meridian.humanoid.fabric.HumanoidReactionsGameTest"
+      "dev.kizuna.meridian.humanoid.fabric.HumanoidReactionsGameTest",
+      "dev.kizuna.meridian.humanoid.fabric.HumanoidMeleeTrainingGameTest"
     ]
   },
   "custom": {

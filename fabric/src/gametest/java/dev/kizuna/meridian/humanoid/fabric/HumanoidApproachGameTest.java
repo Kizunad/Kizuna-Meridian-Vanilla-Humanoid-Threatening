@@ -47,8 +47,8 @@ public final class HumanoidApproachGameTest {
     /** 被石头挡住看不见的撤走者离玩家这么远：在 GONE_GAP 以内。 */
     private static final int HIDDEN_GAP = 5;
     private static final int SLACK = 40;
-    /** 看坑底的玩家站在几格高的石柱上。 */
-    private static final int PERCH = 4;
+    /** 看坑底的玩家站在几格高的石柱上。4 格时来客若贴着坑壁靠玩家的一侧，视线刚好被坑沿擦住（差 0.005 格）；5 格有余量。 */
+    private static final int PERCH = 5;
     /** 查西边没载：玩家往西这么远（落在没加票的区块里）。 */
     private static final int SIDE_PROBE = 40;
 
