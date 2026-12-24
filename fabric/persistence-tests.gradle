@@ -118,6 +118,10 @@ tasks.named('processGametestResources') {
         if ('BirthEquipmentGameTest' in reproClasses[reproMode]) {
             document.entrypoints.main << 'dev.kizuna.meridian.humanoid.fabric.BirthWeaponFixture'
         }
+        // 来敌外观测试要先给测试队伍表和通用队伍表登记外观。
+        if ('HumanoidCrisisRaidGameTest' in reproClasses[reproMode]) {
+            document.entrypoints.main << 'dev.kizuna.meridian.humanoid.fabric.CrisisLookFixture'
+        }
         document.entrypoints['fabric-gametest'] = reproClasses[reproMode].collect {
             "dev.kizuna.meridian.humanoid.fabric.${it}".toString()
         }

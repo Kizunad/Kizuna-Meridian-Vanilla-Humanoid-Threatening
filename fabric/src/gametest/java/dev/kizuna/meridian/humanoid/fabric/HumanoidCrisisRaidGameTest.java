@@ -70,6 +70,9 @@ public final class HumanoidCrisisRaidGameTest {
             }
             check(context, leaderName(leader).equals("crisis.meridian_humanoid_test.feud.leader_name"),
                     "头目名字：" + leader.getCustomName());
+            check(context, CrisisLookFixture.worn(leader).equals("feud/leader")
+                    && raiders.stream().skip(1).allMatch(raider -> CrisisLookFixture.worn(raider).equals("feud/follower")),
+                    "登记的外观没穿对：" + raiders.stream().map(CrisisLookFixture::worn).toList());
             check(context, run(context, strikeCommand(player)) == COMMAND_FAILED
                     && engine().strike(player, Optional.empty()) == CrisisEngine.Strike.ALREADY_ARRIVED,
                     "已经来了人还能再叫");

@@ -20,6 +20,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastPhase;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastRequest;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Hand;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HorizontalDirection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Impulse;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ImpulseDirection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.PresentationAction;
@@ -67,8 +68,10 @@ import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.Vec3;
 import dev.kizuna.playeranimation.mobs.MobAnimationServer;
-import java.util.Optional;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -569,6 +572,31 @@ public final class HumanoidTechniqueGameTest {
                 .anyMatch(request -> request.getPlay().getAnimationId().equals("door_breaker_knock"));
         context.assertTrue(played, "已交付的叩门没有下发 PA 请求：" + MobAnimationServer.snapshot(mob));
         presentation.stopAll(mob);
+        mob.discard();
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT, environment = TECHNIQUE_BATCH)
+    public void leftHandedMobsTakeTheOppositeSideClip(GameTestHelper context) {
+        // PA 会把惯用左手的整段剪辑镜像：往左挪时取右侧那段，镜像后才朝左。姿势和位移一致由 Human 的用例核对。
+        Vindicator mob = prepared(context);
+        mob.setYRot(0);
+        var toLeft = HorizontalDirection.newBuilder().setX(1).build();
+        for (boolean leftHanded : new boolean[] {false, true}) {
+            mob.setLeftHanded(leftHanded);
+            String side = leftHanded ? "right" : "left";
+            for (var clips : Map.of("meridian_story:xunxi_side_step", "xunxi_side_step_",
+                    "meridian_basic_techniques:technique_dash", "technique_dash_").entrySet()) {
+                var presentation = new HumanoidTechniquePresentation();
+                var intent = presentationIntent(context, clips.getKey()).toBuilder().setDirection(toLeft).build();
+                presentation.apply(mob, intent);
+                var played = MobAnimationServer.snapshot(mob).stream()
+                        .map(request -> request.getPlay().getAnimationId()).toList();
+                context.assertTrue(played.equals(List.of(clips.getValue() + side)),
+                        "惯用左手=" + leftHanded + " 往左挪播了 " + played);
+                presentation.stopAll(mob);
+            }
+        }
         mob.discard();
         context.succeed();
     }

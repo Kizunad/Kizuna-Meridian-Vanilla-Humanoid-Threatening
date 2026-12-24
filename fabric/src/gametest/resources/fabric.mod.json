@@ -5,7 +5,8 @@
   "name": "Meridian Humanoid GameTest",
   "environment": "*",
   "entrypoints": {
-    "main": ["dev.kizuna.meridian.humanoid.fabric.SpeciesHookFixture", "dev.kizuna.meridian.humanoid.fabric.BirthWeaponFixture"],
+    "main": ["dev.kizuna.meridian.humanoid.fabric.SpeciesHookFixture", "dev.kizuna.meridian.humanoid.fabric.BirthWeaponFixture",
+      "dev.kizuna.meridian.humanoid.fabric.CrisisLookFixture"],
     "fabric-gametest": [
       "dev.kizuna.meridian.humanoid.fabric.SpeciesHookGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidGameTest",

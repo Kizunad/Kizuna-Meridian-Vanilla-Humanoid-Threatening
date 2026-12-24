@@ -323,6 +323,8 @@ public final class HumanoidCrisisOutcomeGameTest {
                 check(context, knows(leader, extra), "记仇的人回来没多会 " + extra);
                 check(context, leaderName(leader).equals("crisis.meridian_humanoid.covetous.leader_name"),
                         "带队的名字：" + leader.getCustomName());
+                check(context, CrisisLookFixture.worn(leader).equals("covetous/leader"),
+                        "记仇的人没照原先那张队伍表打扮：" + CrisisLookFixture.worn(leader));
                 endings(context, player);
                 leader.die(player.damageSources().playerAttack(player));
                 endings(context, player, "repelled", "grudge_slain");

@@ -111,6 +111,8 @@ final class CrisisArrivals {
                 back.map(CrisisOutcome.Return::volumes).orElse(List.of()));
         String named = back.isPresent() ? record.getGrudge().getParty() : pending.getParty();
         leader.setCustomName(Component.translatable(leaderNameKey(named)));
+        CrisisLooks.dress(named, leader, true /* leader */);
+        raiders.stream().skip(1).forEach(raider -> CrisisLooks.dress(pending.getParty(), raider, false /* leader */));
         List<UUID> ids = raiders.stream().map(Mob::getUUID).toList();
         CrisisRaiders.track(player.getUUID(), ids);
         raiders.forEach(raider -> raider.setTarget(player));

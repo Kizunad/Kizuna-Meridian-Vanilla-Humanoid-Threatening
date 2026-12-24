@@ -34,6 +34,11 @@ public final class CrisisEncounters {
         return CrisisFabric.parties().containsKey(id);
     }
 
+    /** 现在读进来的全部队伍表 ID。 */
+    public static java.util.Set<String> parties() {
+        return CrisisFabric.parties().keySet();
+    }
+
     /** 在场村民亲眼看见三胜后传名，同一轮只涨一次风声。 */
     public static boolean ringVictory(ServerPlayer player, long round) {
         var engine = CrisisFabric.engine();
