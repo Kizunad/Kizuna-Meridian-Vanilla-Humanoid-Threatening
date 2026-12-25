@@ -273,7 +273,7 @@ public final class HumanoidVisitors {
         }
         guest.setPose(Pose.STANDING);
         guest.setNoAi(false /* noAi */);
-        guest.getNavigation().moveTo(resident, fleePace(guest));
+        guest.getNavigation().moveTo(resident, HumanoidRunning.pace(guest));
         if (guest.isWithinMeleeAttackRange(resident) && guest.hasLineOfSight(resident)) {
             guest.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
             resident.hurtServer(level, level.damageSources().mobAttack(guest), VISITOR_STRIKE);
@@ -282,9 +282,7 @@ public final class HumanoidVisitors {
 
     private static final float VISITOR_STRIKE = 2.0F;
     private static final double VILLAGER_PACE = 0.65;
-    /** 逃命的倍率，按村民定：约每秒九格。 */
-    private static final double FLEE_PACE = 1.0;
-    /** 上面两个倍率对应的移动属性基值（村民的）；流浪商人的是 0.7，不折算同一倍率要快一倍。 */
+    /** 上面那个倍率对应的移动属性基值（村民的）；流浪商人的是 0.7，不折算同一倍率要快一倍。 */
     private static final double VILLAGER_SPEED = 0.5;
     /** 撤走的人没人看得见时，要离所有玩家这么远、又从开始撤的地方走出 {@link #GONE_WALK} 格，才算走了、消失。 */
     public static final double GONE_GAP = CrisisRetreats.GONE_GAP;
@@ -306,7 +304,7 @@ public final class HumanoidVisitors {
             guest.addTag(allowed);
         }
         guest.setTarget(opponent);
-        guest.getNavigation().moveTo(opponent, fleePace(guest));
+        guest.getNavigation().moveTo(opponent, HumanoidRunning.pace(guest));
         if (guest.isWithinMeleeAttackRange(opponent) && guest.hasLineOfSight(opponent)) {
             guest.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
             var level = (ServerLevel) guest.level();
@@ -368,9 +366,12 @@ public final class HumanoidVisitors {
         return guest instanceof AbstractVillager ? VILLAGER_PACE * villagerShare(guest) : 1.0;
     }
 
-    /** 逃命用的导航速度倍率：村民、流浪商人一样快。 */
-    static double fleePace(Mob guest) {
-        return FLEE_PACE * villagerShare(guest);
+    /**
+     * 逃命用的导航速度倍率：按他自己的腿算（常人约每秒 5.8 格，练过的更快，伤了、跑累了的更慢），不分村民、商人还是练家子。
+     * 自己带着人跑的剧情每秒至少来取一次：越跑越慢，倍率跟着变；取的这段时间里真在跑的，腿上的体力按秒扣。
+     */
+    public static double fleePace(Mob guest) {
+        return HumanoidRunning.flee(guest);
     }
 
     /** 把按村民定的倍率折算给这个人；只折基值，腿伤、疲惫压在属性上的照样让他慢下来。不是村民类的回 1。 */

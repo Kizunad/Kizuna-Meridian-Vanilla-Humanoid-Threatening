@@ -89,6 +89,8 @@ public final class HumanoidFabric implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(HumanoidFabric::startServer);
         ServerLifecycleEvents.AFTER_SAVE.register(HumanoidFabric::saveWorld);
         ServerTickEvents.END_SERVER_TICK.register(HumanoidFabric::tick);
+        ServerTickEvents.END_SERVER_TICK.register(HumanoidRunning::tick);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> HumanoidRunning.clear());
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> stopping(true));
         ServerLifecycleEvents.SERVER_STOPPED.register(HumanoidFabric::stopServer);
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> onEntityUnloaded(entity));

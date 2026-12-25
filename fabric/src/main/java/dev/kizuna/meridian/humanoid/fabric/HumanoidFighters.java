@@ -170,7 +170,7 @@ final class HumanoidFighters {
         return TissueCapabilities.available(body, tissue.id()).strengthNewtons() / health;
     }
 
-    private static double healthRatio(BodySnapshot body, Anatomy.TissueDefinition tissue) {
+    static double healthRatio(BodySnapshot body, Anatomy.TissueDefinition tissue) {
         // 与框架算有效能力同一口径：这块组织和它所在部位的完好率取低的，不超过 1。
         double tissueRatio = body.tissueStates().stream()
                 .filter(state -> state.id().equals(tissue.id()))

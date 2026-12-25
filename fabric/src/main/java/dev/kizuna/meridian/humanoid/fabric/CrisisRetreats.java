@@ -17,6 +17,7 @@ import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.ai.util.LandRandomPos;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
@@ -29,6 +30,9 @@ import org.slf4j.LoggerFactory;
 final class CrisisRetreats {
     private static final Logger LOGGER = LoggerFactory.getLogger("meridian_humanoid/crisis");
     static final int MIN_TICKS = 60;
+    /** 每隔这么多刻看一眼跟前有没有关着的门；门在这么近（格）以内才够得着推。 */
+    private static final int DOOR_TICKS = 5;
+    private static final double DOOR_REACH = 2;
     private static final double WATCHED_WITHIN = 48;
     /** 撤了这么久（刻）还被人盯着：离所有玩家都在 {@link #FOLLOWED_GAP} 格外就不管看不看得见，消失。 */
     static final int FOLLOWED_TICKS = 1200;
@@ -70,6 +74,29 @@ final class CrisisRetreats {
         sweep();
         if (server.getTickCount() % CrisisEngine.STEP_TICKS == 0) {
             walk(server);
+        }
+        if (server.getTickCount() % DOOR_TICKS == 0) {
+            CrisisRaiders.retreats().keySet().forEach(id -> find(server, id).ifPresent(CrisisRetreats::pushDoor));
+        }
+    }
+
+    /**
+     * 路上下一步是关着的木门、人已经到了跟前，就自己推开。原版村民开门看的是大脑里记的那条路，撤走、逃跑每 20 刻换一条，
+     * 两个人又挤在门口时常常对不上，人就贴着门站着出不去。只推开，不管关：原版照样会随手带上。
+     */
+    static void pushDoor(Mob mob) {
+        Path path = mob.getNavigation().getPath();
+        if (path == null || path.isDone()) {
+            return;
+        }
+        int next = path.getNextNodeIndex();
+        for (int i = next; i < Math.min(next + 2, path.getNodeCount()); i++) {
+            BlockPos at = path.getNodePos(i);
+            var state = mob.level().getBlockState(at);
+            if (state.getBlock() instanceof DoorBlock door && DoorBlock.isWoodenDoor(state) && !door.isOpen(state)
+                    && at.closerToCenterThan(mob.position(), DOOR_REACH)) {
+                door.setOpen(mob, mob.level(), state, at, true /* open */);
+            }
         }
     }
 

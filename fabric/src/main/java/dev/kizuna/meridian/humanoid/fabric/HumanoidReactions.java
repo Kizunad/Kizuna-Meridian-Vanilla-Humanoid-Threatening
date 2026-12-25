@@ -638,6 +638,7 @@ public final class HumanoidReactions {
         if (mob.getNavigation().isDone() || episode.since % 20 == 0) {
             run(mob, threat);
         }
+        CrisisRetreats.pushDoor(mob);
         if (distance < HEARING) {
             shout(episode, threat, "help", HELP_LINES);
         }
@@ -822,7 +823,7 @@ public final class HumanoidReactions {
         } else {
             mob.setNoAi(false /* noAi */);
             mob.setTarget(opponent);
-            mob.getNavigation().moveTo(opponent, HumanoidVisitors.fleePace(mob));
+            mob.getNavigation().moveTo(opponent, HumanoidRunning.pace(mob));
         }
     }
 

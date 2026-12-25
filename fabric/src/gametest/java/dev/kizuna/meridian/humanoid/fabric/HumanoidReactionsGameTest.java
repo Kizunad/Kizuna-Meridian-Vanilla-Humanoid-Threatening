@@ -4,6 +4,7 @@ import static dev.kizuna.meridian.humanoid.fabric.CrisisGameTests.check;
 import static dev.kizuna.meridian.humanoid.fabric.CrisisGameTests.run;
 import static dev.kizuna.meridian.humanoid.fabric.CrisisGameTests.waitUntil;
 
+import dev.kizuna.meridian.vanilla.fabric.VanillaDamageFabric;
 import dev.kizuna.playeranimation.mobs.MobAnimationServer;
 import dev.kizuna.playeranimation.mobs.MobIdlePoses;
 import java.util.ArrayList;
@@ -25,8 +26,14 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 剧情人物挨打的反应（用户 12-15：「要么会逃遁要么会反击，不能一直站着等玩家打死，也不能直接刷新到玩家面前」）：
@@ -34,6 +41,7 @@ import net.minecraft.world.phys.Vec3;
  * 指定站位的来客不在玩家眼前冒出来，送走时有人看着就走远再消失。
  */
 public final class HumanoidReactionsGameTest {
+    private static final Logger LOGGER = LoggerFactory.getLogger("meridian_humanoid/running-test");
     private static final int TIMEOUT = 2000;
     private static final int APART = -20480;
     private static final int LANE = 512;
@@ -354,6 +362,180 @@ public final class HumanoidReactionsGameTest {
         });
     }
 
+    private static final int RUN_LANE = 60;
+    /** 起步和转身不算，从这一刻量到那一刻。 */
+    private static final int RUN_FROM = 20;
+    private static final int RUN_TO = 80;
+    /** 常人逃命落在玩家疾跑（每秒 5.6 格）上下。 */
+    private static final double SLOWEST_ORDINARY = 5;
+    private static final double FASTEST_ORDINARY = 6.5;
+    /** 练过的至少比常人快、伤了腿和跑空了的至少比常人慢这么多。 */
+    private static final double TRAINED = 1.05;
+    private static final double HURT = 0.75;
+    private static final double SPENT = 0.8;
+    private static final int SPENT_SECONDS = 40;
+    /** 小腿的全部 HP：刚好废掉，不往别处溢。 */
+    private static final double LEG_RUINED = 18;
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void ordinaryVillagerFleesAboutAsFastAsASprintingPlayer(GameTestHelper context) {
+        measureRun(context, 0, EntityTypes.VILLAGER, guest -> { }, speed -> check(context,
+                speed >= SLOWEST_ORDINARY && speed <= FASTEST_ORDINARY, "常人逃命每秒 " + speed + " 格"));
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void vindicatorFleesByTheSameLegs(GameTestHelper context) {
+        measureRun(context, 1, EntityTypes.VINDICATOR, guest -> { }, speed -> check(context,
+                speed >= SLOWEST_ORDINARY && speed <= FASTEST_ORDINARY, "没练过腿的卫道士逃命每秒 " + speed + " 格"));
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void trainedLegsFleeFaster(GameTestHelper context) {
+        measureRun(context, 2, EntityTypes.VILLAGER,
+                guest -> check(context, HumanoidDuties.trainLimbs(guest, 0, 1), "没练上腿"),
+                speed -> check(context, speed >= HumanoidRunning.ORDINARY * TRAINED, "练过腿的逃命每秒 " + speed + " 格"));
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void ruinedLegFleesMuchSlower(GameTestHelper context) {
+        measureRun(context, 3, EntityTypes.VILLAGER,
+                guest -> VanillaDamageFabric.damageDirect(new VanillaDamageFabric.DirectDamage(guest,
+                        guest.damageSources().generic(), "left_lower_leg", LEG_RUINED)).orElseThrow(),
+                speed -> check(context, speed > 1 && speed <= HumanoidRunning.ORDINARY * HURT,
+                        "废了一条小腿的逃命每秒 " + speed + " 格"));
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void spentLegsFleeSlower(GameTestHelper context) {
+        measureRun(context, 4, EntityTypes.VILLAGER, guest -> {
+            for (int second = 0; second < SPENT_SECONDS; second++) {
+                HumanoidRunning.tire(guest);
+            }
+        }, speed -> check(context, speed > 1 && speed <= HumanoidRunning.ORDINARY * SPENT,
+                "跑空了腿的逃命每秒 " + speed + " 格"));
+    }
+
+    /** 真跑起来就扣腿上的体力，速度跟着往下掉。 */
+    @GameTest(maxTicks = TIMEOUT)
+    public void fleeingTiresTheLegs(GameTestHelper context) {
+        var fresh = new double[1];
+        measureRun(context, 5, EntityTypes.VILLAGER, guest -> fresh[0] = legs(guest), speed -> { }, guest ->
+                check(context, legs(guest) < fresh[0] * 0.95, "跑了一阵腿没累：" + fresh[0] + " → " + legs(guest)));
+    }
+
+    private static double legs(Mob guest) {
+        return HumanoidRunning.legRatio(((HumanoidEntityAccess) guest).meridian$humanoidBody().currentBody());
+    }
+
+    private static void measureRun(GameTestHelper context, int lane, EntityType<? extends Mob> type,
+                                   java.util.function.Consumer<Mob> before, java.util.function.DoubleConsumer then) {
+        measureRun(context, lane, type, before, then, guest -> { });
+    }
+
+    /** 让他从玩家跟前逃，量平地上真走出去多远，折成每秒几格。 */
+    private static void measureRun(GameTestHelper context, int lane, EntityType<? extends Mob> type,
+                                   java.util.function.Consumer<Mob> before, java.util.function.DoubleConsumer then,
+                                   java.util.function.Consumer<Mob> after) {
+        var fixture = CrisisTestPlayer.create(context);
+        var player = fixture.player();
+        stand(context, player, RUN_LANE + lane);
+        Mob guest = guest(context, player, type, ahead(player, 4), FLEE, "a", null);
+        check(context, HumanoidDuties.hasBody(guest), "来客没有身体");
+        before.accept(guest);
+        HumanoidVisitors.flee(guest, player.getUUID());
+        context.runAfterDelay(RUN_FROM, () -> {
+            Vec3 from = guest.position();
+            context.runAfterDelay(RUN_TO - RUN_FROM, () -> {
+                double speed = guest.position().subtract(from).horizontalDistance() * 20 / (RUN_TO - RUN_FROM);
+                LOGGER.info("逃跑实测 {} 场地 {}：每秒 {} 格，腿力比 {}", type.toShortString(), lane,
+                        String.format("%.2f", speed), String.format("%.2f", legs(guest)));
+                check(context, guest.isAlive() && !guest.isRemoved(), "量到一半人没了");
+                then.accept(speed);
+                after.accept(guest);
+                finish(context, fixture, guest);
+            });
+        });
+    }
+
+    private static final int DOOR_LANE = 70;
+    /** 同时试几间：两个人抢不抢到一块儿有先后，多放几间才抓得到堵在门口的。 */
+    private static final int ROOMS = 6;
+    private static final int ROOM_HALF = 3;
+    private static final int ROOM_BACK = -2;
+    private static final int DOOR_AHEAD = 6;
+    /** 门关着、两个人挤着，也得在这么多刻里都出去。 */
+    private static final int OUT_TICKS = 120;
+
+    /** 屋里两个人一起撤，门关着：得自己推开门都出去，不许贴着门站着（客栈掌柜和客人同时离店就堵过）。 */
+    @GameTest(maxTicks = TIMEOUT)
+    public void twoLeaveTogetherThroughAClosedDoor(GameTestHelper context) {
+        var left = new int[] {ROOMS};
+        for (int i = 0; i < ROOMS; i++) {
+            int room = i;
+            var fixture = CrisisTestPlayer.create(context);
+            var player = fixture.player();
+            stand(context, player, DOOR_LANE + i);
+            Mob first = guest(context, player, EntityTypes.VILLAGER, ahead(player, 3), FLEE, "a", null);
+            Mob second = guest(context, player, EntityTypes.VILLAGER, ahead(player, 4), FLEE, "b", null);
+            BlockPos door = room(player);
+            noMonsters(context, first);
+            HumanoidVisitors.withdraw(first, player.getUUID());
+            HumanoidVisitors.withdraw(second, player.getUUID());
+            var out = new boolean[2];
+            var done = new boolean[1];
+            context.runAfterDelay(OUT_TICKS, () -> check(context, done[0], "第 " + room + " 间 " + OUT_TICKS
+                    + " 刻还没都出门：门在 " + door.toShortString() + "，开着 "
+                    + player.level().getBlockState(door).getValue(DoorBlock.OPEN) + "，两人在 " + first.position() + "、"
+                    + second.position()));
+            waitUntil(context, () -> {
+                out[0] |= first.isRemoved() || first.getZ() > door.getZ() + 1.5;
+                out[1] |= second.isRemoved() || second.getZ() > door.getZ() + 1.5;
+                return out[0] && out[1];
+            }, () -> {
+                done[0] = true;
+                clear(context, fixture, first, second);
+                if (--left[0] == 0) {
+                    context.succeed();
+                }
+            });
+        }
+    }
+
+    /** 绕着玩家和他面前的人砌一间没顶的屋，正前方一扇关着的木门；回门的下半格。 */
+    private static BlockPos room(ServerPlayer player) {
+        var level = player.level();
+        BlockPos middle = player.blockPosition();
+        for (int x = -ROOM_HALF; x <= ROOM_HALF; x++) {
+            for (int z = ROOM_BACK; z <= DOOR_AHEAD; z++) {
+                boolean wall = Math.abs(x) == ROOM_HALF || z == ROOM_BACK || z == DOOR_AHEAD;
+                for (int y = 0; wall && y < 3; y++) {
+                    level.setBlock(middle.offset(x, y, z), Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+            }
+        }
+        BlockPos door = middle.offset(0, 0, DOOR_AHEAD);
+        var state = Blocks.OAK_DOOR.defaultBlockState();
+        level.setBlock(door, state.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER), Block.UPDATE_CLIENTS);
+        level.setBlock(door.above(), state.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), Block.UPDATE_CLIENTS);
+        return door;
+    }
+
+    private static final double MONSTERS_NEAR = 64;
+
+    /**
+     * 场地是露天平原，夜里照样自然刷怪；僵尸咬上来也算挨打，人就一直逃、回不了岗（1223-104338-rw：存档里僵尸贴着他 0.7 格）。
+     * 这条看的是躲开玩家以后回不回来，他身边的野怪每刻清掉。
+     */
+    private static void noMonsters(GameTestHelper context, Mob guest) {
+        if (guest.isRemoved()) {
+            return;
+        }
+        context.getLevel().getEntitiesOfClass(Mob.class, guest.getBoundingBox().inflate(MONSTERS_NEAR),
+                mob -> mob instanceof net.minecraft.world.entity.monster.Enemy
+                        && !mob.entityTags().contains(HumanoidVisitors.VISITOR)).forEach(Mob::discard);
+        context.runAfterDelay(1, () -> noMonsters(context, guest));
+    }
+
     /** 走来的路上挨打：这趟不走了，当场照配置反应，不再被领回玩家跟前。 */
     @GameTest(maxTicks = TIMEOUT)
     public void walkerStruckOnTheWayRuns(GameTestHelper context) {
@@ -458,6 +640,7 @@ public final class HumanoidReactionsGameTest {
         stand(context, player, 6);
         BlockPos post = ahead(player, 3);
         Mob guest = guest(context, player, EntityTypes.VILLAGER, post, KEEPER, "shop", post);
+        noMonsters(context, guest);
         strike(player, guest);
         // 到时限前报出走到了哪一步、人在哪，免得只剩一句「超时」。
         context.runAfterDelay(TIMEOUT - 20, () -> context.fail("躲开后没回岗：经过 " + phases(guest) + "，人在 "
