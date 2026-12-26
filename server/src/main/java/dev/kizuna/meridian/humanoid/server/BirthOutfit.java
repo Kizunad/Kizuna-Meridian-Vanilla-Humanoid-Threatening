@@ -18,7 +18,8 @@ import java.util.UUID;
  *
  * <p>身份由 {@link Match} 认：物种、档位、记分板标签、是不是巡逻队头目；几种身份都认得上时取优先级高的。</p>
  */
-public record BirthOutfit(String id, int priority, Match match, double dropChance, Wear wear, List<Look> looks) {
+public record BirthOutfit(String id, int priority, Match match, double dropChance, WornDrop wornDrop, Wear wear,
+                          List<Look> looks) {
     /** 实体带「前缀 + 身份 ID」的记分板标签时直接按这一身份穿，不看物种和档位；剧情、结构和命令靠这个指定。 */
     public static final String TAG_PREFIX = "meridian_humanoid.outfit.";
     /**
@@ -55,8 +56,36 @@ public record BirthOutfit(String id, int priority, Match match, double dropChanc
         }
     }
 
-    /** 一种样子：权重和各部位的候选物品 ID。部位为空就是什么都不穿。 */
-    public record Look(int weight, Map<Slot, List<String>> pieces) {
+    /**
+     * BS3D 那几层上的东西死后怎么掉：整个人掷一次 chance，中了从还穿着的里面挑一件，最多一件；
+     * 掉出来的耐久剩 [least, most] 之间，原来就更破的照原样。chance 为 0 就是不掉。
+     */
+    public record WornDrop(double chance, double least, double most) {
+        public static final WornDrop NONE = new WornDrop(0, 1, 1);
+
+        public WornDrop {
+            if (!(chance >= 0 && chance <= 1)) {
+                throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": worn_drop 的几率要在 [0, 1] 内");
+            }
+            if (!(least > 0) || !(most <= 1) || least > most) {
+                throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": worn_drop 的耐久区间要在 (0, 1] 内且下限不大于上限");
+            }
+        }
+    }
+
+    /** 掉的是还穿着的第几件，掉出来剩多少耐久。 */
+    public record Dropped(int index, double remaining) { }
+
+    /**
+     * 一种样子：权重、原版盔甲各部位的候选物品 ID，和 BS3D 层上（甲、披风、背包、挂件）的一件件东西，
+     * 每件从自己那几个候选里挑一个。两样都空就是什么都不穿。
+     */
+    public record Look(int weight, Map<Slot, List<String>> pieces, List<List<String>> worn) {
+        /** 只穿原版盔甲的样子。 */
+        public Look(int weight, Map<Slot, List<String>> pieces) {
+            this(weight, pieces, List.of());
+        }
+
         public Look {
             if (weight <= 0) {
                 throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": 样子的权重要大于 0");
@@ -69,6 +98,10 @@ public record BirthOutfit(String id, int priority, Match match, double dropChanc
                 copy.put(slot, List.copyOf(items));
             });
             pieces = Map.copyOf(copy);
+            if (worn.stream().anyMatch(List::isEmpty)) {
+                throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": worn 里有一件没有候选");
+            }
+            worn = worn.stream().map(List::copyOf).toList();
         }
     }
 
@@ -82,6 +115,11 @@ public record BirthOutfit(String id, int priority, Match match, double dropChanc
     /** 抽出来的一件：物品 ID 和剩余耐久比例。 */
     public record Piece(String item, double remaining) { }
 
+    /** 不掉 BS3D 层上东西的身份。 */
+    public BirthOutfit(String id, int priority, Match match, double dropChance, Wear wear, List<Look> looks) {
+        this(id, priority, match, dropChance, WornDrop.NONE, wear, looks);
+    }
+
     public BirthOutfit {
         if (id.isBlank() || !id.chars().allMatch(BirthOutfit::tagCharacter)) {
             throw HumanoidErrors.invalid(HumanoidErrors.OUTFIT + ": 身份 ID 只能用小写字母、数字和下划线：" + id);
@@ -94,6 +132,7 @@ public record BirthOutfit(String id, int priority, Match match, double dropChanc
         }
         Objects.requireNonNull(match, "match");
         Objects.requireNonNull(wear, "wear");
+        Objects.requireNonNull(wornDrop, "wornDrop");
         looks = List.copyOf(looks);
     }
 
@@ -101,13 +140,44 @@ public record BirthOutfit(String id, int priority, Match match, double dropChanc
     public Map<Slot, Piece> dress(UUID entity) {
         var look = look(entity);
         Map<Slot, Piece> dressed = new EnumMap<>(Slot.class);
-        look.pieces().forEach((slot, items) -> {
-            String key = "outfit/" + id + "/" + slot.name().toLowerCase(Locale.ROOT);
-            int index = Math.min(items.size() - 1, (int) (VolumePool.sample(entity, key) * items.size()));
-            double remaining = wear.least() + (wear.most() - wear.least()) * VolumePool.sample(entity, key + "/wear");
-            dressed.put(slot, new Piece(items.get(index), remaining));
-        });
+        look.pieces().forEach((slot, items) -> dressed.put(slot,
+                pick(entity, "outfit/" + id + "/" + slot.name().toLowerCase(Locale.ROOT), items)));
         return dressed;
+    }
+
+    /** 同一种样子里 BS3D 层上的几件，按表里写的先后穿。 */
+    public List<Piece> dressWorn(UUID entity) {
+        var worn = look(entity).worn();
+        List<Piece> dressed = new ArrayList<>();
+        for (int index = 0; index < worn.size(); index++) {
+            dressed.add(pick(entity, "outfit/" + id + "/worn/" + index, worn.get(index)));
+        }
+        return dressed;
+    }
+
+    private Piece pick(UUID entity, String key, List<String> items) {
+        double remaining = wear.least() + (wear.most() - wear.least()) * VolumePool.sample(entity, key + "/wear");
+        return new Piece(items.get(index(entity, key, items.size())), remaining);
+    }
+
+    private static int index(UUID entity, String key, int size) {
+        return Math.min(size - 1, (int) (VolumePool.sample(entity, key) * size));
+    }
+
+    /** 死的时候还穿着 count 件，掉哪一件；没掷中或已经不剩什么时为空。 */
+    public Optional<Dropped> dropWorn(UUID entity, int count) {
+        String key = "outfit/" + id + "/drop";
+        if (count <= 0 || VolumePool.sample(entity, key) >= wornDrop.chance()) {
+            return Optional.empty();
+        }
+        double remaining = wornDrop.least()
+                + (wornDrop.most() - wornDrop.least()) * VolumePool.sample(entity, key + "/wear");
+        return Optional.of(new Dropped(index(entity, key + "/piece", count), remaining));
+    }
+
+    /** 有没有哪种样子会穿 BS3D 层上的东西。 */
+    public boolean wearsLayers() {
+        return looks.stream().anyMatch(look -> !look.worn().isEmpty());
     }
 
     Look look(UUID entity) {

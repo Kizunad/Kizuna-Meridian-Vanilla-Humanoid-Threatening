@@ -1,0 +1,32 @@
+{
+  "match": {},
+  "drop_chance": 0.0,
+  "worn_drop": {
+    "chance": 0.08,
+    "least": 0.2,
+    "most": 0.6
+  },
+  "wear": {
+    "least": 0.5,
+    "most": 0.95
+  },
+  "looks": [
+    {
+      "weight": 1,
+      "worn": [
+        [
+          "bs3d_gear:biao_mao"
+        ],
+        [
+          "bs3d_gear:biao_hao_kan"
+        ],
+        [
+          "bs3d_gear:biao_hu_wan"
+        ],
+        [
+          "bs3d_gear:biao_bang_tui"
+        ]
+      ]
+    }
+  ]
+}

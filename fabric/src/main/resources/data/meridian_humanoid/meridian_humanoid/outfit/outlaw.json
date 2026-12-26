@@ -1,0 +1,32 @@
+{
+  "match": {},
+  "drop_chance": 0.0,
+  "worn_drop": {
+    "chance": 0.12,
+    "least": 0.2,
+    "most": 0.6
+  },
+  "wear": {
+    "least": 0.25,
+    "most": 0.7
+  },
+  "looks": [
+    {
+      "weight": 1,
+      "worn": [
+        [
+          "bs3d_gear:shan_zei_kui"
+        ],
+        [
+          "bs3d_gear:tie_pian_hu_xin"
+        ],
+        [
+          "bs3d_gear:shan_zei_chan_shou"
+        ],
+        [
+          "bs3d_gear:shou_pi_pi_jian"
+        ]
+      ]
+    }
+  ]
+}

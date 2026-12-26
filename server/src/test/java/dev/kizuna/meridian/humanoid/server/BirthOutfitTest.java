@@ -6,6 +6,7 @@ import dev.kizuna.meridian.humanoid.server.BirthOutfit.Slot;
 import dev.kizuna.meridian.humanoid.server.BirthOutfit.Subject;
 import dev.kizuna.meridian.humanoid.server.BirthOutfit.Table;
 import dev.kizuna.meridian.humanoid.server.BirthOutfit.Wear;
+import dev.kizuna.meridian.humanoid.server.BirthOutfit.WornDrop;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -106,5 +107,36 @@ public final class BirthOutfitTest {
                 NEW, List.of(new Look(1, Map.of()))));
         var first = outfit("same", 0, species(VILLAGER), new Look(1, Map.of()));
         assertThrows(IllegalArgumentException.class, () -> new Table(List.of(first, first)));
+    }
+
+    @Test
+    public void wornPiecesComeInOrderAndAtMostOneDropsAtTheTabledChance() {
+        // 几件照表里的先后穿；整个人只掷一次，中了只有一件，剩余耐久在区间里；一件不剩就不掉。
+        var look = new Look(1, Map.of(), List.of(List.of("a:hat", "b:hat"), List.of("a:coat")));
+        var outlaw = new BirthOutfit("outlaw", 0, species(), 0, new WornDrop(0.12, 0.2, 0.6), NEW, List.of(look));
+        int dropped = 0;
+        int first = 0;
+        for (int index = 0; index < SAMPLE; index++) {
+            var id = new UUID(11, index);
+            var worn = outlaw.dressWorn(id);
+            assertEquals(2, worn.size());
+            assertTrue(worn.getFirst().item().endsWith(":hat"));
+            assertEquals("a:coat", worn.getLast().item());
+            assertEquals(Optional.empty(), outlaw.dropWorn(id, 0));
+            var drop = outlaw.dropWorn(id, 2);
+            if (drop.isPresent()) {
+                dropped++;
+                first += drop.get().index() == 0 ? 1 : 0;
+                assertTrue(drop.get().index() < 2);
+                assertTrue(drop.get().remaining() >= 0.2 && drop.get().remaining() <= 0.6);
+            }
+        }
+        assertEquals(0.12, dropped / (double) SAMPLE, TOLERANCE);
+        assertEquals(0.5, first / (double) dropped, 0.05);
+        assertTrue(outlaw.wearsLayers());
+        assertTrue(outfit("plain", 0, species(), new Look(1, Map.of())).dropWorn(new UUID(11, 0), 2).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> new WornDrop(1.1, 0.2, 0.6));
+        assertThrows(IllegalArgumentException.class, () -> new WornDrop(0.1, 0.6, 0.2));
+        assertThrows(IllegalArgumentException.class, () -> new Look(1, Map.of(), List.of(List.of())));
     }
 }

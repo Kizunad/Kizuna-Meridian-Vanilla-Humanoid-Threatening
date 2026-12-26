@@ -27,6 +27,9 @@ dependencies {
     compileOnly('dev.kizuna.meridian.human:fabric') { transitive = false }
     compileOnly('dev.kizuna.meridian.inventory:fabric') { transitive = false }
 
+    // 生人身上的甲、背包、挂件走 BS3D 的 NpcEquipment；Gear 只在数据里按物品 ID 引用，运行时由完整装配装入。
+    compileOnly 'dev.kizuna.backpack3d:server'
+
     implementation project(':server')
     // 出身附属是硬依赖：招敌引擎登记出身的仇家威胁类型；运行时由完整装配装入。
     implementation 'dev.kizuna.meridian.origin:fabric'

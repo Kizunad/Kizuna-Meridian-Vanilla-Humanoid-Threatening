@@ -1,5 +1,7 @@
 package dev.kizuna.meridian.humanoid.fabric;
 
+import dev.kizuna.backpack3d.api.NpcEquipment;
+import dev.kizuna.backpack3d.item.WearableItems;
 import dev.kizuna.meridian.humanoid.server.BirthOutfit;
 import dev.kizuna.meridian.humanoid.server.BirthOutfit.Slot;
 import dev.kizuna.meridian.humanoid.server.HumanoidSpecies;
@@ -31,7 +33,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** 无名生人按身份穿原版盔甲：比例照表、胸甲真减伤、掉落照表、读档不变、不复制。 */
+/** 无名生人按身份穿原版盔甲和 BS3D 层上的整套甲：比例照表、胸甲真减伤、掉落照表、读档不变、不复制。 */
 public final class BirthOutfitGameTest {
     private static final int SAMPLE = 160;
     private static final int OPT_IN_SAMPLE = 16;
@@ -241,6 +243,103 @@ public final class BirthOutfitGameTest {
         context.assertTrue(BirthOutfits.dressAs(returned, FIXED)
                 && returned.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE), "重新到场的新实体没穿");
         context.succeed();
+    }
+
+    @GameTest
+    public void everyTabledSetCanBeWornWhole(GameTestHelper context) {
+        // 随包和测试的每张表，每种样子、每个候选真穿一遍：几件之间不抢层，一件都不会被退回。
+        var martial = new Identity("villager_martial", EntityTypes.VILLAGER, HumanoidTier.TRUE_QI, null, false);
+        int sets = 0;
+        for (var outfit : BirthOutfits.table().outfits()) {
+            for (var look : outfit.looks()) {
+                int widest = look.worn().stream().mapToInt(List::size).max().orElse(0);
+                for (int turn = 0; turn < widest; turn++) {
+                    int pick = turn;
+                    var fixed = look.worn().stream().map(items -> List.of(items.get(pick % items.size()))).toList();
+                    var mob = create(context, martial, new UUID(61, sets++));
+                    BirthOutfits.wear(mob, new BirthOutfit(outfit.id(), 0, outfit.match(), 0, outfit.wear(),
+                            List.of(new BirthOutfit.Look(1, Map.of(), fixed))));
+                    context.assertTrue(NpcEquipment.worn(mob).size() == fixed.size(),
+                            outfit.id() + " 只穿上了 " + NpcEquipment.worn(mob).size() + " 件：" + fixed);
+                }
+            }
+        }
+        context.assertTrue(sets >= 5, "带 worn 的表只核到 " + sets + " 份");
+        context.succeed();
+    }
+
+    @GameTest
+    public void playerKillDropsAtMostOneWornPieceWithTabledWear(GameTestHelper context) {
+        // 必掉的表：被玩家打死掉一件，四件里少的正是它，耐久剩两到六成；不是玩家打死的、几率写 0 的都不掉。
+        var player = context.makeMockPlayer(GameType.SURVIVAL);
+        var killed = layered(context, "test_worn_sure", 1);
+        var fallen = layered(context, "test_worn_sure", 4);
+        var never = layered(context, "test_worn_never", 7);
+        kill(context, killed, player);
+        fallen.die(fallen.damageSources().fall());
+        fallen.discard();
+        kill(context, never, player);
+        context.runAfterDelay(1, () -> {
+            var drops = gear(context, 1);
+            context.assertTrue(drops.size() == 1, "被玩家打死掉了 " + drops.size() + " 件");
+            var left = NpcEquipment.worn(killed);
+            context.assertTrue(left.size() == 3 && left.stream().noneMatch(piece ->
+                    piece.stack().is(drops.getFirst().getItem())), "掉出来的那件还穿在身上");
+            double remaining = 1 - drops.getFirst().getDamageValue() / (double) drops.getFirst().getMaxDamage();
+            context.assertTrue(remaining >= 0.2 - SLACK && remaining <= 0.6 + SLACK, "掉出来剩的耐久：" + remaining);
+            context.assertTrue(gear(context, 4).isEmpty(), "不是玩家打死的也掉了");
+            context.assertTrue(gear(context, 7).isEmpty(), "几率写 0 的也掉了");
+            context.succeed();
+        });
+    }
+
+    @GameTest
+    public void setReplacesRandomBirthArmorButKeepsGivenPieces(GameTestHelper context) {
+        // 出生时随机穿上的胸甲先脱掉再换整套；结构、命令先给的靴子留着；读档还是那一套，脱了不补。
+        var martial = new Identity("villager_martial", EntityTypes.VILLAGER, HumanoidTier.TRUE_QI, SURE_DROP, false);
+        var mob = create(context, martial, new UUID(62, 0));
+        mob.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.LEATHER_BOOTS));
+        HumanoidSpeciesBirths.birth(mob, HumanoidTier.TRUE_QI);
+        context.assertTrue(mob.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE), "出生没穿上胸甲");
+        context.assertTrue(BirthOutfits.dressAs(mob, "test_worn_never"), "整套没穿");
+        context.assertTrue(mob.getItemBySlot(EquipmentSlot.CHEST).isEmpty(), "随机来的胸甲没脱");
+        context.assertTrue(mob.getItemBySlot(EquipmentSlot.FEET).is(Items.LEATHER_BOOTS), "先给的靴子被脱了");
+        context.assertTrue(NpcEquipment.worn(mob).size() == 2, "整套穿上了 " + NpcEquipment.worn(mob).size() + " 件");
+        var loaded = reload(context, mob);
+        context.assertTrue(NpcEquipment.worn(loaded).size() == 2, "读档后整套变了");
+        NpcEquipment.clear(loaded);
+        context.assertFalse(BirthOutfits.dressAs(loaded, "test_worn_never"), "脱了又补了一套");
+        var again = reload(context, loaded);
+        context.assertTrue(NpcEquipment.worn(again).isEmpty(), "脱了以后读档又长出来了");
+        again.discard();
+        context.succeed();
+    }
+
+    @GameTest
+    public void setSkipsOnlyThePartTakenByGivenArmor(GameTestHelper context) {
+        // 命令、结构先给的铁胸甲占着胸口：整套照穿，只有身甲穿不上，不抛异常（互连验收时服务器就崩在这里），胸甲也不动。
+        var martial = new Identity("villager_martial", EntityTypes.VILLAGER, HumanoidTier.TRUE_QI, null, false);
+        var mob = create(context, martial, new UUID(63, 0));
+        mob.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        context.assertTrue(BirthOutfits.dressAs(mob, "test_worn_sure"), "整套没穿");
+        context.assertTrue(mob.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE), "先给的胸甲没了");
+        var worn = NpcEquipment.worn(mob);
+        context.assertTrue(worn.size() == 3 && worn.stream().noneMatch(piece ->
+                piece.layers().contains("armor_body")), "穿上了 " + worn.size() + " 件，该是除身甲外的 3 件");
+        mob.discard();
+        context.succeed();
+    }
+
+    private static Mob layered(GameTestHelper context, String outfit, int x) {
+        var mob = enter(context, BirthOutfit.TAG_PREFIX + outfit, x);
+        context.assertTrue(!NpcEquipment.worn(mob).isEmpty(), outfit + " 出生没穿上");
+        return mob;
+    }
+
+    private static List<ItemStack> gear(GameTestHelper context, int x) {
+        var center = Vec3.atBottomCenterOf(context.absolutePos(new BlockPos(x, 2, 2)));
+        return context.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(center, center).inflate(DROP_RADIUS),
+                item -> WearableItems.definition(item.getItem()) != null).stream().map(ItemEntity::getItem).toList();
     }
 
     private static Map<String, List<Double>> strike(GameTestHelper context, String tag, int lane) {

@@ -1,0 +1,26 @@
+{
+  "match": {},
+  "drop_chance": 0.0,
+  "worn_drop": {
+    "chance": 0.0,
+    "least": 0.2,
+    "most": 0.6
+  },
+  "wear": {
+    "least": 1.0,
+    "most": 1.0
+  },
+  "looks": [
+    {
+      "weight": 1,
+      "worn": [
+        [
+          "bs3d_gear:zha_jia_kui"
+        ],
+        [
+          "bs3d_gear:zha_jia_shen"
+        ]
+      ]
+    }
+  ]
+}
