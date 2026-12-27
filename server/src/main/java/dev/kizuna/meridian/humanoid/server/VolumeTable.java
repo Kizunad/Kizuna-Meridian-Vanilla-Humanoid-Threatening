@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.server;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -15,8 +16,13 @@ import java.util.stream.Collectors;
 public record VolumeTable(Map<String, Map<HumanoidTier, List<Grant>>> species) {
     private static final int BUCKETS = 1_000_000;
 
-    /** 一卷与学到它的概率。 */
-    public record Grant(String volume, double chance) { }
+    /** 一卷与学到它的概率；withPrerequisites 为真时，抽中它的人连它的全部前置卷一起会，前置卷不用另外抽中。 */
+    public record Grant(String volume, double chance, boolean withPrerequisites) {
+        public Grant(String volume, double chance) {
+            // 平常的卷只抽自己，前置卷没抽中就这次不学。
+            this(volume, chance, false);
+        }
+    }
 
     public VolumeTable {
         // 表在加载后只读，档位列表一并复制。
@@ -38,13 +44,25 @@ public record VolumeTable(Map<String, Map<HumanoidTier, List<Grant>>> species) {
                                 Function<String, List<String>> prerequisites) {
         // 各卷独立分桶，前置卷没抽中而后面那卷抽中时，后面那卷这次不学，免得功法库拒绝整次授卷；
         // requireOrdered 已保证前置卷都列在同一档、排在前面，按表序逐卷看即可。前置卷全是必学（1.0）时结果和上面一样。
-        var chosen = new ArrayList<String>();
-        for (String volume : volumes(entityId, tier, entity)) {
-            if (chosen.containsAll(prerequisites.apply(volume))) {
-                chosen.add(volume);
+        // 写了 withPrerequisites 的卷抽中后先补齐前置卷再学它：一本书学到底的人本来就会前面几卷。
+        var chosen = new LinkedHashSet<String>();
+        for (Grant grant : species.getOrDefault(entityId, Map.of()).getOrDefault(tier, List.of())) {
+            if (!granted(grant, entity)) {
+                continue;
+            }
+            if (grant.withPrerequisites()) {
+                addWhole(grant.volume(), prerequisites, chosen);
+            } else if (chosen.containsAll(prerequisites.apply(grant.volume()))) {
+                chosen.add(grant.volume());
             }
         }
         return List.copyOf(chosen);
+    }
+
+    private static void addWhole(String volume, Function<String, List<String>> prerequisites, Set<String> chosen) {
+        // 前置卷先加，前置的前置更先；已经会的不重复。前置不成环由功法库的注册表保证。
+        prerequisites.apply(volume).forEach(required -> addWhole(required, prerequisites, chosen));
+        chosen.add(volume);
     }
 
     public List<String> listed(String entityId, HumanoidTier tier) {

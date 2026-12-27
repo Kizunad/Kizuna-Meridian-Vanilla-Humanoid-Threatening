@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -492,6 +493,41 @@ public class HumanoidBrainConfigLoaderTest {
         VolumeTable defaults = HumanoidBrainConfigLoader.defaults().volumes();
         assertEquals(defaults.volumes(EVOKER, HumanoidTier.TRUE_QI, entity),
                 defaults.volumes(EVOKER, HumanoidTier.TRUE_QI, entity, prerequisites));
+    }
+
+    @Test
+    public void wholeBookGrantBringsItsPrerequisitesAlong() {
+        // 写了 with_prerequisites 的卷只看自己的几率：抽中的人从头一卷会到这一卷，次序在前；前两卷各自照旧另抽。
+        Function<String, List<String>> prerequisites = volume -> switch (volume) {
+            case "meridian_test:last" -> List.of("meridian_test:first", "meridian_test:middle");
+            case "meridian_test:middle" -> List.of("meridian_test:first");
+            default -> List.of();
+        };
+        String text = """
+                [volumes."meridian_test:monk"]
+                true_qi = [
+                  { volume = "meridian_test:first", chance = 0.1 },
+                  { volume = "meridian_test:middle", chance = 0.1 },
+                  { volume = "meridian_test:last", chance = 0.1, with_prerequisites = true },
+                ]
+                """;
+        VolumeTable whole = HumanoidBrainConfigLoader.addonVolumes(text);
+        whole.requireOrdered(prerequisites);
+        int learned = 0;
+        for (int index = 0; index < POPULATION; index++) {
+            UUID entity = UUID.nameUUIDFromBytes(("whole-" + index).getBytes(StandardCharsets.UTF_8));
+            var volumes = whole.volumes(ADDON_SPECIES, HumanoidTier.TRUE_QI, entity, prerequisites);
+            assertEquals(Set.copyOf(volumes).size(), volumes.size());
+            if (volumes.contains("meridian_test:last")) {
+                learned++;
+                assertEquals(List.of("meridian_test:first", "meridian_test:middle", "meridian_test:last"), volumes);
+            }
+        }
+        assertEquals(LOWER_CHANCE, (double) learned / POPULATION, RATE_TOLERANCE);
+        // 稀有卷照旧只看表里写的几率；写成别的类型直接拒绝。
+        assertTrue(whole.rare("meridian_test:last", 0.25));
+        assertThrows(IllegalArgumentException.class,
+                () -> HumanoidBrainConfigLoader.addonVolumes(text.replace("= true }", "= 1 }")));
     }
 
     @Test

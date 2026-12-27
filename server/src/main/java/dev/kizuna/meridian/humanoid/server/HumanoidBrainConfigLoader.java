@@ -40,6 +40,7 @@ public final class HumanoidBrainConfigLoader {
     private static final double MAX_NOTICE_DISTANCE = 128;
     private static final double FULL_CIRCLE_DEGREES = 360;
     private static final String VOLUMES = "volumes";
+    private static final String WITH_PREREQUISITES = "with_prerequisites";
     private static final String POOL = "volume_pool";
     private static final TomlFile TOML =
             new TomlFile(HumanoidErrors.BRAIN + " " + DEFAULT_RESOURCE);
@@ -432,18 +433,25 @@ public final class HumanoidBrainConfigLoader {
     }
 
     private static List<VolumeTable.Grant> grants(TomlArray array, String path) {
-        // 每项是 { volume, chance }，概率为 [0, 1]。
+        // 每项是 { volume, chance }，概率为 [0, 1]；可另写 with_prerequisites = true，抽中时连前置卷一起会，不写就是 false。
         var grants = new ArrayList<VolumeTable.Grant>();
         for (int index = 0; index < array.size(); index++) {
             if (!(array.get(index) instanceof TomlTable grant)) {
                 throw TOML.invalid(path + " 的元素必须是表");
             }
-            TOML.checkKeys(grant, Set.of("volume", "chance"), path + ".");
+            TOML.checkKeys(grant, Set.of("volume", "chance", WITH_PREREQUISITES), path + ".");
             if (!(grant.get(List.of("volume")) instanceof String volume)) {
                 throw TOML.invalid(path + ".volume 必须是字符串");
             }
             requireId(volume, path + ".volume");
-            grants.add(new VolumeTable.Grant(volume, ratio(grant, "chance", path)));
+            boolean whole = false;
+            if (grant.contains(WITH_PREREQUISITES)) {
+                if (!(grant.get(List.of(WITH_PREREQUISITES)) instanceof Boolean written)) {
+                    throw TOML.invalid(path + "." + WITH_PREREQUISITES + " 必须是 true 或 false");
+                }
+                whole = written;
+            }
+            grants.add(new VolumeTable.Grant(volume, ratio(grant, "chance", path), whole));
         }
         return List.copyOf(grants);
     }
