@@ -78,6 +78,7 @@ public final class HumanoidFabric implements ModInitializer {
         HumanoidWitchAi.initialize(configDirectory);
         CrisisFabric.initialize(configDirectory);
         HumanoidEscape.initialize(configDirectory);
+        HumanoidSelfCare.initialize();
         HumanoidVisitors.register();
         OriginTalents.initialize();
         HumanoidEvokerSpells.initialize();

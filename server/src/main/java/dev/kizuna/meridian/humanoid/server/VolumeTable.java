@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.humanoid.server;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -47,16 +48,55 @@ public record VolumeTable(Map<String, Map<HumanoidTier, List<Grant>>> species) {
         // 写了 withPrerequisites 的卷抽中后先补齐前置卷再学它：一本书学到底的人本来就会前面几卷。
         var chosen = new LinkedHashSet<String>();
         for (Grant grant : species.getOrDefault(entityId, Map.of()).getOrDefault(tier, List.of())) {
-            if (!granted(grant, entity)) {
-                continue;
-            }
-            if (grant.withPrerequisites()) {
-                addWhole(grant.volume(), prerequisites, chosen);
-            } else if (chosen.containsAll(prerequisites.apply(grant.volume()))) {
-                chosen.add(grant.volume());
+            if (granted(grant, entity)) {
+                learn(grant, prerequisites, chosen);
             }
         }
         return List.copyOf(chosen);
+    }
+
+    public double share(String entityId, HumanoidTier tier, String volume,
+                        Function<String, List<String>> prerequisites) {
+        // 这一档里真会这一卷的比例：自己抽中的、被后面的卷连带学会的都算，前置卷没学会而学不了的不算。
+        // 和分卷走同一步 learn，只把「抽中没有」换成两种结果各占多少；只看和这一卷有牵连的几条，别的书不影响它。
+        var needed = new LinkedHashSet<String>();
+        addWhole(volume, prerequisites, needed);
+        Map<Set<String>, Double> outcomes = Map.of(Set.of(), 1.0);
+        for (Grant grant : species.getOrDefault(entityId, Map.of()).getOrDefault(tier, List.of())) {
+            var brought = new LinkedHashSet<String>();
+            addWhole(grant.volume(), prerequisites, brought);
+            if (needed.contains(grant.volume())
+                    || grant.withPrerequisites() && !Collections.disjoint(brought, needed)) {
+                outcomes = drawn(outcomes, grant, prerequisites, needed);
+            }
+        }
+        double known = outcomes.entrySet().stream()
+                .filter(outcome -> outcome.getKey().contains(volume))
+                .mapToDouble(Map.Entry::getValue).sum();
+        return Math.min(1, known);
+    }
+
+    private static Map<Set<String>, Double> drawn(Map<Set<String>, Double> outcomes, Grant grant,
+                                                  Function<String, List<String>> prerequisites, Set<String> needed) {
+        // 每种「已经会哪几卷」按这一条抽中、没抽中拆成两份，会的卷相同的并在一起；只记要看的那几卷。
+        var next = new HashMap<Set<String>, Double>();
+        outcomes.forEach((known, weight) -> {
+            var learned = new LinkedHashSet<>(known);
+            learn(grant, prerequisites, learned);
+            learned.retainAll(needed);
+            next.merge(known, weight * (1 - grant.chance()), Double::sum);
+            next.merge(learned, weight * grant.chance(), Double::sum);
+        });
+        return next;
+    }
+
+    private static void learn(Grant grant, Function<String, List<String>> prerequisites, Set<String> chosen) {
+        // 抽中了一条：连带前置的整本补齐，平常的卷要前置卷都已经会了才学。
+        if (grant.withPrerequisites()) {
+            addWhole(grant.volume(), prerequisites, chosen);
+        } else if (chosen.containsAll(prerequisites.apply(grant.volume()))) {
+            chosen.add(grant.volume());
+        }
     }
 
     private static void addWhole(String volume, Function<String, List<String>> prerequisites, Set<String> chosen) {

@@ -624,14 +624,17 @@ public final class HumanoidReactions {
             return;
         }
         double distance = mob.distanceTo(threat);
-        boolean seen = sees(threat, mob);
-        if (distance >= SAFE && !seen) {
+        if (distance >= FLEE_FAR) {
+            // 先判远近再看视线：打他的人可能已传送到几千格外。
+            hide(episode);
+            return;
+        }
+        if (distance >= SAFE && !sees(threat, mob)) {
             episode.quiet += STEP;
         } else {
             episode.quiet = 0;
         }
-        if (episode.quiet >= SAFE_TICKS || distance >= FLEE_FAR
-                || episode.since >= FLEE_LIMIT && distance >= SAFE_MIN) {
+        if (episode.quiet >= SAFE_TICKS || episode.since >= FLEE_LIMIT && distance >= SAFE_MIN) {
             hide(episode);
             return;
         }
@@ -810,6 +813,12 @@ public final class HumanoidReactions {
         mob.removeTag(AWAY_TAG);
         clearTags(mob, BACK_TAG);
         mob.setTarget(null);
+        var attacker = threat(episode);
+        if (attacker != null) {
+            // 事情过去了，账也了了。村民脑子里那笔受击记忆，打人的不走出 6 格原版就一直留着：不清的话剧情一放手，
+            // 他又认这个人作对手，原版大脑从此不跑，人贴着对方站住不动。
+            HumanoidThreats.forget(mob, attacker);
+        }
         if (mob.entityTags().contains(HumanoidVisitors.VISITOR)) {
             HumanoidVisitors.halt(mob);
         }
@@ -958,9 +967,14 @@ public final class HumanoidReactions {
         }
     }
 
+    /** 打他的人看不看得见他。太远、中间有区块没加载的算看不见：射线碰到没加载的区块会当场生成，把主线程卡住。 */
     private static boolean sees(LivingEntity viewer, Mob mob) {
         var eye = viewer.getEyePosition();
         var point = mob.getEyePosition();
+        if (eye.distanceTo(point) > FLEE_FAR
+                || !viewer.level().hasChunksAt(BlockPos.containing(eye), BlockPos.containing(point))) {
+            return false;
+        }
         var sight = new ClipContext(eye, point, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, viewer);
         return viewer.level().clip(sight).getType() == HitResult.Type.MISS;
     }

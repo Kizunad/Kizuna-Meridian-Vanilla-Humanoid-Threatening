@@ -4,6 +4,10 @@
     {
       "rolls": 1,
       "entries": [{"type": "minecraft:item", "name": "meridian_currency:copper_cash", "functions": [{"function": "minecraft:set_count", "count": 90}]}]
+    },
+    {
+      "rolls": 1,
+      "entries": [{"type": "minecraft:item", "name": "minecraft:bread", "functions": [{"function": "minecraft:set_count", "count": 3}]}]
     }
   ]
 }

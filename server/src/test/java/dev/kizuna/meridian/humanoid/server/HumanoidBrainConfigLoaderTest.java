@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -524,6 +525,15 @@ public class HumanoidBrainConfigLoaderTest {
             }
         }
         assertEquals(LOWER_CHANCE, (double) learned / POPULATION, RATE_TOLERANCE);
+        // 算出来的占比和真的分一遍卷数出来的比例对得上，被带会的前置卷也在内。
+        for (String volume : List.of("meridian_test:first", "meridian_test:middle", "meridian_test:last")) {
+            long knowing = IntStream.range(0, POPULATION)
+                    .mapToObj(index -> UUID.nameUUIDFromBytes(("whole-" + index).getBytes(StandardCharsets.UTF_8)))
+                    .filter(entity -> whole.volumes(ADDON_SPECIES, HumanoidTier.TRUE_QI, entity, prerequisites)
+                            .contains(volume)).count();
+            assertEquals((double) knowing / POPULATION,
+                    whole.share(ADDON_SPECIES, HumanoidTier.TRUE_QI, volume, prerequisites), RATE_TOLERANCE);
+        }
         // 稀有卷照旧只看表里写的几率；写成别的类型直接拒绝。
         assertTrue(whole.rare("meridian_test:last", 0.25));
         assertThrows(IllegalArgumentException.class,

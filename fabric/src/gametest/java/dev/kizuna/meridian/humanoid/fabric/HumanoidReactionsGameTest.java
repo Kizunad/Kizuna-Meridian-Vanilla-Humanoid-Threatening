@@ -243,6 +243,49 @@ public final class HumanoidReactionsGameTest {
         });
     }
 
+    private static final int FAR_LANE = 40;
+    private static final int FAR_AWAY = 3000;
+    /** 两头各留出这么多格不看：人自己身边的区块本来就会加载。 */
+    private static final int NEAR_ENDS = 400;
+    private static final int FAR_TICKS = 40;
+
+    /** 打完就传送到几千格外：逃的人照样收场躲好，不为看对方一眼把沿路的区块都加载出来。 */
+    @GameTest(maxTicks = TIMEOUT)
+    public void attackerTeleportedFarLoadsNothingBetween(GameTestHelper context) {
+        var fixture = CrisisTestPlayer.create(context);
+        var player = fixture.player();
+        stand(context, player, FAR_LANE);
+        Mob guest = guest(context, player, EntityTypes.VILLAGER, ahead(player, 3), KEEPER, "a", ahead(player, 3));
+        strike(player, guest);
+        context.runAfterDelay(STARTED + 1, () -> {
+            check(context, HumanoidReactions.steering(guest), "没撒腿跑，看不出后面的事");
+            int from = guest.getBlockX();
+            int z = guest.getBlockZ();
+            check(context, loadedBetween(context, from, z) == 0, "还没传送，中间就有区块加载着");
+            run(context, "tp " + player.getScoreboardName() + " " + (from - FAR_AWAY) + " " + player.getBlockY() + " "
+                    + z + " 0 0");
+            check(context, guest.distanceTo(player) > FAR_AWAY - NEAR_ENDS, "没传送过去：" + player.position());
+            check(context, context.getLevel().getEntity(player.getUUID()) == player, "打他的人不在这个世界里了");
+            context.runAfterDelay(FAR_TICKS, () -> {
+                int loaded = loadedBetween(context, from, z);
+                check(context, loaded == 0, "两人之间加载了 " + loaded + " 个区块");
+                check(context, phases(guest).contains(HumanoidReactions.Phase.HIDDEN), "对方走远了没收场：" + phases(guest));
+                finish(context, fixture, guest);
+            });
+        });
+    }
+
+    private static int loadedBetween(GameTestHelper context, int from, int z) {
+        int loaded = 0;
+        for (int away = NEAR_ENDS; away <= FAR_AWAY - NEAR_ENDS; away += 16) {
+            if (context.getLevel().hasChunk(SectionPos.blockToSectionCoord(from - away),
+                    SectionPos.blockToSectionCoord(z))) {
+                loaded++;
+            }
+        }
+        return loaded;
+    }
+
     /** 往哪边逃是随机挑的，只放一个人碰不碰得上坏路全凭运气：八个商人同一刻挨第二下，个个都得跑开。 */
     @GameTest(maxTicks = TIMEOUT)
     public void everyPleaderRunsClear(GameTestHelper context) {

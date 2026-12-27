@@ -53,6 +53,8 @@ dependencies {
     include libs.antlr.runtime
     testImplementation libs.junit4
     implementation 'dev.kizuna:kizuna-players-animation-mobs-addon'
+    // 自己治伤的读条、包扎在医疗附属；运行时由完整装配装入。
+    compileOnly files(kizunaWorkspace.artifact('medical', '', false))
 }
 
 test {

@@ -7,6 +7,7 @@ import dev.kizuna.meridian.humanoid.fabric.HumanoidCharmController;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidEscape;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidRestrictions;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidSelfCare;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidSwim;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.DifficultyInstance;
@@ -70,6 +71,12 @@ public abstract class MobTechniqueMixin {
         }
         if (HumanoidEscape.tick(mob)) {
             // 正在拆挡路的方块：这一 tick 不决策、不走原版 AI，免得被拉走。
+            HumanoidSwim.floatAlone(mob);
+            callback.cancel();
+            return;
+        }
+        if (HumanoidSelfCare.tick(mob)) {
+            // 脱战后在躲、在给自己治伤：这一 tick 不决策、不走原版 AI。
             HumanoidSwim.floatAlone(mob);
             callback.cancel();
             return;

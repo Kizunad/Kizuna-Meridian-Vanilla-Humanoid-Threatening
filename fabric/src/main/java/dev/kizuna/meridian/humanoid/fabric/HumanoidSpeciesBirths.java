@@ -52,5 +52,6 @@ public final class HumanoidSpeciesBirths {
         HumanoidRegionDebts.track(entity, body);
         HumanoidWayfarerWeapons.equipAtBirth(entity, tier);
         BirthOutfits.dressAtBirth(entity, species, HumanoidTier.of(body.snapshot()));
+        BirthKits.giveAtBirth(entity);
     }
 }

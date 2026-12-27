@@ -15,8 +15,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.behavior.BehaviorUtils;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
@@ -47,6 +50,11 @@ public final class HumanoidApproachGameTest {
     /** 被石头挡住看不见的撤走者离玩家这么远：在 GONE_GAP 以内。 */
     private static final int HIDDEN_GAP = 5;
     private static final int SLACK = 40;
+    /** 换步前这么多刻抛起来；初速 0.42（一次起跳）约 12 刻落地，换步后 14 刻还没到下一次换步。 */
+    private static final int LAUNCH_BEFORE = 4;
+    private static final double LAUNCH = 0.42;
+    private static final int LANDED = 14;
+    private static final int LAUNCH_LANE = 26;
     /** 看坑底的玩家站在几格高的石柱上。4 格时来客若贴着坑壁靠玩家的一侧，视线刚好被坑沿擦住（差 0.005 格）；5 格有余量。 */
     private static final int PERCH = 5;
     /** 查西边没载：玩家往西这么远（落在没加票的区块里）。 */
@@ -270,6 +278,33 @@ public final class HumanoidApproachGameTest {
         });
     }
 
+    /**
+     * 换步那一刻正被打得离地：落地就得接着走，不许把路清了、原地站满下一个 20 刻
+     * （黑店掌柜挨第二下偶尔跑不开就是这样）。在换步前 4 刻把人抛起来，落地后 5 刻手里得有路。
+     */
+    @GameTest(maxTicks = TIMEOUT)
+    public void leaverKnockedIntoTheAirWalksOnAsSoonAsItLands(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, LAUNCH_LANE);
+        Mob guest = leaver(context, player, HIDDEN_GAP);
+        int now = context.getLevel().getServer().getTickCount();
+        int wait = CrisisEngine.STEP_TICKS + Math.floorMod(-LAUNCH_BEFORE - now, CrisisEngine.STEP_TICKS);
+        context.runAfterDelay(wait, () -> {
+            check(context, guest.onGround(), "前提不成立：抛起来以前就离地");
+            guest.setDeltaMovement(0, LAUNCH, 0);
+            boolean[] skipped = new boolean[1];
+            context.runAfterDelay(LAUNCH_BEFORE, () -> skipped[0] = !guest.onGround());
+            context.runAfterDelay(LAUNCH_BEFORE + LANDED, () -> {
+                check(context, skipped[0], "前提不成立：换步那一刻没离地");
+                check(context, guest.onGround(), "前提不成立：还没落地");
+                check(context, guest.getNavigation().isInProgress(), "落地了却没接着走，站在 " + guest.blockPosition());
+                guest.discard();
+                finish(context, fixture);
+            });
+        });
+    }
+
     /** 被人一路跟着盯着的撤走者：走了一阵后离所有人 16 格外就消失，不会因为一直有人看着就永远不走。 */
     @GameTest(maxTicks = CrisisRetreats.FOLLOWED_TICKS + TIMEOUT)
     public void followedLeaverIsRemovedAfterAWhile(GameTestHelper context) {
@@ -454,6 +489,403 @@ public final class HumanoidApproachGameTest {
             guest.discard();
             finish(context, fixture);
         });
+    }
+
+    /**
+     * 站位隔一道墙就在旁边，可路要绕到巷子那头再折回来（镇里西门岗的样子）：绕路时直线越走越远，不许当成走不动挪走，要自己走到。
+     */
+    @GameTest(maxTicks = TIMEOUT)
+    public void detourAroundAWallIsNotTakenForStuck(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 15);
+        BlockPos spot = player.blockPosition().offset(3, 0, 0);
+        UUID visit = UUID.randomUUID();
+        Mob guest = overTheWall(context, player, visit, spot);
+        Vec3[] last = {guest.position()};
+        double[] farthest = {0};
+        watch(context, guest, () -> {
+            double moved = guest.position().distanceTo(last[0]);
+            check(context, moved <= JUMP, "绕路走着却被挪走：" + last[0] + " → " + guest.position() + "，站位 "
+                    + spot.toShortString());
+            last[0] = guest.position();
+            farthest[0] = Math.max(farthest[0], guest.position().distanceTo(Vec3.atBottomCenterOf(spot)));
+        });
+        waitUntil(context, () -> phase(visit).filter(phase -> phase != HumanoidApproaches.Phase.WALKING).isPresent(), () -> {
+            check(context, phase(visit).orElseThrow() == HumanoidApproaches.Phase.ARRIVED,
+                    "绕得过去却放弃了：" + guest.position() + "，站位 " + spot.toShortString());
+            check(context, guest.blockPosition().equals(spot), "没站到站位：" + guest.position());
+            check(context, farthest[0] > LANE_LENGTH - 2, "前提不成立：没绕远路，最远只到 " + farthest[0] + " 格");
+            HumanoidApproaches.release(visit);
+            guest.discard();
+            finish(context, fixture);
+        });
+    }
+
+    /** 半路上站位被封死：没有路了就早早放弃，不原地耗到超时，也不挪进走不通的地方。 */
+    @GameTest(maxTicks = TIMEOUT)
+    public void sealedSpotIsGivenUpEarly(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 16);
+        BlockPos spot = player.blockPosition().offset(3, 0, 0);
+        UUID visit = UUID.randomUUID();
+        Mob guest = overTheWall(context, player, visit, spot);
+        // 站位那条巷子的口封上。
+        for (int dz = -LANE_WIDTH; dz <= LANE_WIDTH; dz++) {
+            column(context, spot.offset(LANE_LENGTH, 0, dz));
+        }
+        long sealed = context.getTick();
+        Vec3[] last = {guest.position()};
+        watch(context, guest, () -> {
+            check(context, guest.position().distanceTo(last[0]) <= JUMP || !HumanoidApproaches.onTheWay(guest),
+                    "挪进了走不通的地方：" + last[0] + " → " + guest.position());
+            last[0] = guest.position();
+        });
+        waitUntil(context, () -> phase(visit).filter(phase -> phase != HumanoidApproaches.Phase.WALKING).isPresent(), () -> {
+            check(context, phase(visit).orElseThrow() == HumanoidApproaches.Phase.FAILED, "站位封死了却算走到");
+            long took = context.getTick() - sealed;
+            check(context, took <= GIVE_UP_WITHIN, "站位封死了还耗了 " + took + " 刻才放弃");
+            guest.discard();
+            HumanoidApproaches.release(visit);
+            finish(context, fixture);
+        });
+    }
+
+    /** 巷子长、半宽、墙高；封死后最晚多少刻放弃（原来要耗满 1200 刻）。 */
+    private static final int LANE_LENGTH = 25;
+    private static final int LANE_WIDTH = 2;
+    private static final int LANE_WALL = 4;
+    private static final int GIVE_UP_WITHIN = 800;
+
+    private static Mob overTheWall(GameTestHelper context, ServerPlayer player, UUID visit, BlockPos spot) {
+        // 两条东西向的死巷并排，西头封死、东头敞口，中间隔一道墙；站位在北巷西头，来客放到南巷西头，和站位只隔着墙。
+        int gap = LANE_WIDTH + 1;
+        for (int dx = -LANE_WALL - 1; dx <= LANE_LENGTH; dx++) {
+            column(context, spot.offset(dx, 0, -gap));
+            column(context, spot.offset(dx, 0, gap));
+            column(context, spot.offset(dx, 0, gap * 3));
+        }
+        for (int dz = -gap; dz <= gap * 3; dz++) {
+            column(context, spot.offset(-LANE_WALL - 1, 0, dz));
+        }
+        var form = new HumanoidVisitors.Guest<>(EntityTypes.VILLAGER, null);
+        Optional<Mob> comer = Optional.empty();
+        for (int tries = 0; tries < FRONT_TRIES && comer.isEmpty(); tries++) {
+            comer = HumanoidVisitors.approachSpot(player, visit, Component.literal("来客"), form, spot).map(mob -> mob);
+        }
+        check(context, comer.isPresent(), "前提不成立：没有走得到站位的起点");
+        Mob guest = comer.get();
+        Vec3 beside = Vec3.atBottomCenterOf(spot.offset(0, 0, gap * 2));
+        guest.getNavigation().stop();
+        guest.teleportTo(beside.x, beside.y, beside.z);
+        return guest;
+    }
+
+    private static void column(GameTestHelper context, BlockPos feet) {
+        for (int dy = 0; dy < LANE_WALL; dy++) {
+            context.getLevel().setBlockAndUpdate(feet.above(dy), Blocks.STONE.defaultBlockState());
+        }
+    }
+
+    /**
+     * 动身前就看上了背后二十几格外的一只木桶（镇里到处是）：原版每刻都领他过去占，走来的人不许掉头，要一路走到站位。
+     */
+    @GameTest(maxTicks = TIMEOUT, environment = PoiLures.DAYTIME)
+    public void walkerIgnoresAFreeJobSiteBehind(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 17);
+        BlockPos spot = player.blockPosition().offset(3, 0, 0);
+        BlockPos barrel = spot.offset(0, 0, WALK_FROM + BARREL_BEHIND);
+        context.getLevel().setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
+        UUID visit = UUID.randomUUID();
+        var form = new HumanoidVisitors.Guest<>(EntityTypes.VILLAGER, null);
+        Mob guest = HumanoidVisitors.approachSpot(player, visit, Component.literal("来客"), form, spot).orElseThrow();
+        Vec3 from = Vec3.atBottomCenterOf(spot.offset(0, 0, WALK_FROM));
+        guest.getNavigation().stop();
+        guest.teleportTo(from.x, from.y, from.z);
+        PoiLures.own(context.getLevel(), guest, MemoryModuleType.POTENTIAL_JOB_SITE, barrel);
+        double[] nearest = {Double.MAX_VALUE};
+        boolean[] tempted = {false};
+        watch(context, guest, () -> {
+            double left = guest.position().distanceTo(Vec3.atBottomCenterOf(spot));
+            nearest[0] = Math.min(nearest[0], left);
+            tempted[0] |= PoiLures.drawnTo(guest, barrel);
+            check(context, left <= nearest[0] + JUMP, "掉头去占工位了：离站位最近到过 " + nearest[0] + " 格，现在 " + left);
+        });
+        waitUntil(context, () -> phase(visit).filter(phase -> phase != HumanoidApproaches.Phase.WALKING).isPresent(), () -> {
+            check(context, phase(visit).orElseThrow() == HumanoidApproaches.Phase.ARRIVED, "没走到站位：" + guest.position());
+            check(context, guest.blockPosition().equals(spot), "没站到站位：" + guest.position());
+            check(context, tempted[0], "前提不成立：一路上原版没领他去那只木桶");
+            HumanoidApproaches.release(visit);
+            guest.discard();
+            context.getLevel().setBlockAndUpdate(barrel, Blocks.AIR.defaultBlockState());
+            finish(context, fixture);
+        });
+    }
+
+    /** 从站位外这么远起步，木桶再往后这么远。 */
+    private static final int WALK_FROM = 30;
+    private static final int BARREL_BEHIND = 24;
+
+    /** 路边摆着木桶、床、钟：走来的一路上一样都不认；到了、放了手，原版接回去照样认。 */
+    @GameTest(maxTicks = JOB_TIMEOUT, environment = PoiLures.DAYTIME)
+    public void walkerClaimsNoFreeJobSiteBedOrBell(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 24);
+        BlockPos spot = player.blockPosition().offset(3, 0, 0);
+        PoiLures lures = PoiLures.place(context, spot.offset(3, 0, WALK_FROM / 2));
+        UUID visit = UUID.randomUUID();
+        Mob guest = towards(player, visit, spot);
+        Vec3 from = Vec3.atBottomCenterOf(spot.offset(0, 0, WALK_FROM));
+        guest.getNavigation().stop();
+        guest.teleportTo(from.x, from.y, from.z);
+        watch(context, guest, () -> {
+            if (HumanoidApproaches.onTheWay(guest)) {
+                check(context, lures.claimed(guest).isEmpty(), "走来的路上认领了：" + lures.claimed(guest));
+            }
+        });
+        waitUntil(context, () -> phase(visit).filter(HumanoidApproaches.Phase.ARRIVED::equals).isPresent(), () -> {
+            check(context, lures.claimed(guest).isEmpty(), "走来一趟认领了：" + lures.claimed(guest));
+            HumanoidApproaches.release(visit);
+            guest.setNoAi(false /* noAi */);
+            waitUntil(context, () -> lures.claimedAll(guest), () -> {
+                guest.discard();
+                lures.clear();
+                finish(context, fixture);
+            });
+        });
+    }
+
+    /** 没被派路的原版村民照旧认工位：同时有人正走在来的路上，他也自己走到木桶跟前认下来。 */
+    @GameTest(maxTicks = JOB_TIMEOUT, environment = PoiLures.DAYTIME)
+    public void ordinaryVillagerStillTakesAJob(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 18);
+        UUID visit = UUID.randomUUID();
+        Mob walker = summon(context, player, visit, EntityTypes.VILLAGER);
+        var level = context.getLevel();
+        Mob resident = EntityTypes.VILLAGER.create(level, EntitySpawnReason.EVENT);
+        BlockPos home = ground(context, player.blockPosition().offset(-JOB_AWAY, 0, 0));
+        resident.setPos(Vec3.atBottomCenterOf(home));
+        level.addFreshEntity(resident);
+        // 只摆一只：走在路上的那位不许来抢这个名额。
+        BlockPos barrel = barrel(context, home.offset(-JOB_AWAY, 0, 0));
+        check(context, HumanoidApproaches.onTheWay(walker), "前提不成立：没有人正走在路上");
+        takesTheJob(context, resident, () -> {
+            clear(context, barrel);
+            resident.discard();
+            walker.discard();
+            HumanoidApproaches.release(visit);
+            finish(context, fixture);
+        });
+    }
+
+    /** 拦的只有走路目标：正走来的人被原版叫去别处，去处不变、看照样看过去；放手以后去处也归原版。 */
+    @GameTest(maxTicks = TIMEOUT)
+    public void onlyTheWalkTargetIsKept(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 19);
+        UUID visit = UUID.randomUUID();
+        Mob guest = summon(context, player, visit, EntityTypes.VILLAGER);
+        var brain = guest.getBrain();
+        BlockPos lure = guest.blockPosition().offset(JOB_AWAY, 0, 0);
+        var road = brain.getMemory(MemoryModuleType.WALK_TARGET).orElseThrow();
+        BehaviorUtils.setWalkAndLookTargetMemories(guest, lure, 0.5F, 1);
+        check(context, brain.getMemory(MemoryModuleType.WALK_TARGET).orElseThrow() == road, "走在路上，去处却被改了");
+        check(context, brain.getMemory(MemoryModuleType.LOOK_TARGET).orElseThrow().currentBlockPosition().equals(lure),
+                "连看向哪儿也拦了");
+        HumanoidApproaches.release(visit);
+        BehaviorUtils.setWalkAndLookTargetMemories(guest, lure, 0.5F, 1);
+        check(context, brain.getMemory(MemoryModuleType.WALK_TARGET).orElseThrow().getTarget().currentBlockPosition()
+                .equals(lure), "放手了还拦着去处");
+        guest.discard();
+        finish(context, fixture);
+    }
+
+    /** 走完了：到了站位、发起方放手，他就去认站位外的那只木桶。 */
+    @GameTest(maxTicks = JOB_TIMEOUT, environment = PoiLures.DAYTIME)
+    public void arrivedGuestIsFreeAgain(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 20);
+        BlockPos spot = player.blockPosition().offset(3, 0, 0);
+        BlockPos barrel = barrel(context, spot.offset(JOB_AWAY, 0, 0));
+        UUID visit = UUID.randomUUID();
+        Mob guest = towards(player, visit, spot);
+        // 从站位正南走来：起点是随机的，定下来好算他从站位走到木桶有多远。
+        Vec3 from = Vec3.atBottomCenterOf(spot.offset(0, 0, WALK_FROM));
+        guest.getNavigation().stop();
+        guest.teleportTo(from.x, from.y, from.z);
+        waitUntil(context, () -> phase(visit).filter(HumanoidApproaches.Phase.ARRIVED::equals).isPresent(), () -> {
+            HumanoidApproaches.release(visit);
+            guest.setNoAi(false /* noAi */);
+            takesTheJob(context, guest, () -> {
+                clear(context, barrel);
+                guest.discard();
+                finish(context, fixture);
+            });
+        });
+    }
+
+    /** 走不通超时：转成撤走，人真的走开、不站着；剧情半路把他留下，他就归原版管。 */
+    @GameTest(maxTicks = JOB_TIMEOUT, environment = PoiLures.DAYTIME)
+    public void timedOutGuestWalksOffAndIsFreeAgain(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 21);
+        wall(context, player.blockPosition());
+        UUID visit = UUID.randomUUID();
+        Mob guest = HumanoidVisitors.approach(player, visit, Component.literal("来客"),
+                new HumanoidVisitors.Guest<>(EntityTypes.VILLAGER, null),
+                new HumanoidApproaches.Plan(32, 64, 5, GIVE_UP_AFTER)).orElseThrow();
+        waitUntil(context, () -> phase(visit).filter(HumanoidApproaches.Phase.FAILED::equals).isPresent(), () -> {
+            check(context, HumanoidVisitors.withdrawing(guest) && !guest.isNoAi(), "超时了却没撤走");
+            Vec3 from = guest.position();
+            waitUntil(context, () -> guest.position().distanceTo(from) >= WALKED_OFF, () -> {
+                check(context, !guest.isRemoved(), "前提不成立：还没走出几格就收掉了");
+                HumanoidApproaches.release(visit);
+                CrisisRaiders.dismiss(guest.getUUID());
+                guest.removeTag(CrisisArrivals.RAIDER_TAG);
+                // 摆在背着玩家的那一侧：玩家四周有墙，摆反了木桶落在墙里，谁也走不到。
+                int outward = guest.getX() < player.getX() ? -JOB_AWAY : JOB_AWAY;
+                BlockPos barrel = barrel(context, guest.blockPosition().offset(outward, 0, 0));
+                check(context, Math.abs(barrel.getX() - player.getBlockX()) > WALL_RADIUS + 1, "前提不成立：木桶摆进墙里了");
+                takesTheJob(context, guest, () -> {
+                    clear(context, barrel);
+                    guest.discard();
+                    finish(context, fixture);
+                });
+            });
+        });
+    }
+
+    /** 路上挨打：这趟作废，躲够了回到岗位、交还以后，他照样去认工位。 */
+    @GameTest(maxTicks = JOB_TIMEOUT, environment = PoiLures.DAYTIME)
+    public void struckGuestIsFreeAgain(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 22);
+        BlockPos spot = player.blockPosition().offset(3, 0, 0);
+        UUID visit = UUID.randomUUID();
+        Mob guest = towards(player, visit, spot);
+        HumanoidReactions.assign(guest, RUNNER, "walker", spot);
+        context.runAfterDelay(SLACK, () -> {
+            var level = context.getLevel();
+            guest.hurtServer(level, level.damageSources().playerAttack(player), 1.0F);
+            check(context, !HumanoidApproaches.onTheWay(guest) && HumanoidReactions.busy(guest), "挨了打还当他在走来的路上");
+            waitUntil(context, () -> !HumanoidReactions.busy(guest), () -> {
+                check(context, guest.isAlive() && !guest.isRemoved(), "有岗位的人挨了打就没了");
+                guest.setNoAi(false /* noAi */);
+                BlockPos barrel = barrel(context, guest.blockPosition().offset(JOB_AWAY, 0, 0));
+                takesTheJob(context, guest, () -> {
+                    clear(context, barrel);
+                    guest.discard();
+                    finish(context, fixture);
+                });
+            });
+        });
+    }
+
+    /** 打他的人一直站在岗位跟前：回了岗、交还以后也不再记这笔账，原版照样管得了他。 */
+    @GameTest(maxTicks = JOB_TIMEOUT, environment = PoiLures.DAYTIME)
+    public void returnedGuestHoldsNoGrudge(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 25);
+        BlockPos spot = player.blockPosition().offset(3, 0, 0);
+        Mob guest = towards(player, UUID.randomUUID(), spot);
+        HumanoidReactions.assign(guest, RUNNER, "walker", spot);
+        context.runAfterDelay(SLACK, () -> {
+            var level = context.getLevel();
+            guest.hurtServer(level, level.damageSources().playerAttack(player), 1.0F);
+            check(context, HumanoidReactions.busy(guest), "挨了打没有反应");
+            // 原版隔 20 刻才核一次受击，离打人的 6 格外才忘；走得快的人忘不掉。这里每刻补上，次次都是那种情形。
+            watch(context, guest, () -> {
+                if (HumanoidReactions.busy(guest)) {
+                    guest.getBrain().setMemory(MemoryModuleType.HURT_BY_ENTITY, player);
+                }
+            });
+            waitUntil(context, () -> !HumanoidReactions.busy(guest), () -> {
+                check(context, !guest.getBrain().hasMemoryValue(MemoryModuleType.HURT_BY_ENTITY), "回了岗还记着打他的人");
+                guest.setNoAi(false /* noAi */);
+                BlockPos barrel = barrel(context, guest.blockPosition().offset(JOB_AWAY, 0, 0));
+                takesTheJob(context, guest, () -> {
+                    clear(context, barrel);
+                    guest.discard();
+                    finish(context, fixture);
+                });
+            });
+        });
+    }
+
+    /** 路上被移除：记录随人一起没；同一次来访再来的那一位不带着上一位的「在路上」。 */
+    @GameTest(maxTicks = JOB_TIMEOUT, environment = PoiLures.DAYTIME)
+    public void removedGuestLeavesNoRoadBehind(GameTestHelper context) {
+        CrisisTestPlayer fixture = CrisisTestPlayer.create(context);
+        ServerPlayer player = fixture.player();
+        stand(context, player, 23);
+        UUID visit = UUID.randomUUID();
+        Mob first = summon(context, player, visit, EntityTypes.VILLAGER);
+        first.discard();
+        waitUntil(context, () -> phase(visit).isEmpty(), () -> {
+            BlockPos feet = ground(context, player.blockPosition().offset(-JOB_AWAY, 0, 0));
+            Mob second = HumanoidVisitors.arrive(context.getLevel(), feet, visit, Component.literal("来客")).orElseThrow();
+            check(context, second != first, "前提不成立：交回的是已移除的那一位");
+            second.setNoAi(false /* noAi */);
+            BlockPos barrel = barrel(context, feet.offset(-JOB_AWAY, 0, 0));
+            takesTheJob(context, second, () -> {
+                clear(context, barrel);
+                second.discard();
+                finish(context, fixture);
+            });
+        });
+    }
+
+    /** 原版重新管得了他：没人派路了，他自己走到木桶跟前、认下这份活计。 */
+    private static void takesTheJob(GameTestHelper context, Mob villager, Runnable then) {
+        check(context, !HumanoidReactions.led(villager) && !HumanoidTravels.travelling(villager), "没人派路了还登记着");
+        Vec3 from = villager.position();
+        waitUntil(context, () -> villager.getBrain().hasMemoryValue(MemoryModuleType.JOB_SITE), () -> {
+            double walked = villager.position().distanceTo(from);
+            check(context, walked >= JOB_AWAY / 2.0, "没走过去就认下了工位，只挪了 " + walked + " 格");
+            then.run();
+        });
+    }
+
+    private static BlockPos barrel(GameTestHelper context, BlockPos column) {
+        BlockPos at = ground(context, column);
+        context.getLevel().setBlockAndUpdate(at, Blocks.BARREL.defaultBlockState());
+        return at;
+    }
+
+    private static void clear(GameTestHelper context, BlockPos... blocks) {
+        for (BlockPos block : blocks) {
+            context.getLevel().setBlockAndUpdate(block, Blocks.AIR.defaultBlockState());
+        }
+    }
+
+    private static Mob towards(ServerPlayer player, UUID visit, BlockPos spot) {
+        return HumanoidVisitors.approachSpot(player, visit, Component.literal("来客"),
+                new HumanoidVisitors.Guest<>(EntityTypes.VILLAGER, null), spot).orElseThrow();
+    }
+
+    /** 走一趟再去认工位，要这么久。 */
+    private static final int JOB_TIMEOUT = 3600;
+    /** 木桶离人几格。 */
+    private static final int JOB_AWAY = 12;
+    private static final int GIVE_UP_AFTER = 300;
+    /** 撤走的人走出这么远才算真在走；再远就可能没人看见、收掉了。 */
+    private static final double WALKED_OFF = 3;
+    /** 挨打就跑、躲一小会儿走回岗位的人。 */
+    private static final String RUNNER = "meridian_humanoid_test:approach_runner";
+
+    static {
+        HumanoidReactions.define(RUNNER, new HumanoidReactions.Profile(HumanoidReactions.Kind.FLEE, null, 40, 0, false));
     }
 
     /** 站位旁几格外立着一个掠夺者：原版村民、流浪商人见了就躲，走来的人照样走到站位。 */

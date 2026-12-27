@@ -295,6 +295,7 @@ public final class HumanoidHealthHost implements BodyHealthHost {
             var tier = HumanoidTier.of(created.snapshot());
             HumanoidWayfarerWeapons.equipAtBirth(entity, tier);
             BirthOutfits.dressAtBirth(entity, species, tier);
+            BirthKits.giveAtBirth(entity);
         }
         access.meridian$humanoidBody(created);
         HumanoidRegionDebts.track(entity, created);

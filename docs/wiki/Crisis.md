@@ -84,7 +84,7 @@
 
 - `meridian_humanoid:starting_volume`，一次性，参数 `{"volume": "<卷 ID>"}`：选定出身时经功法服务学会这一卷，已经会了不变。
   学会后调功法库的 `TechniqueLearned.announce`，和读卷轴一样：第一次学会任何一卷时讲一次槽位用法、推研习横幅、触发 `volume_learned`。
-- 重生归来选定时另给 90 文铜钱（`advancement/starter_purse/reborn.json` → `loot_table/starter_purse/reborn.json`，只给一次，旧档不补）。
+- 重生归来选定时另给 90 文铜钱和三个面包（`advancement/starter_purse/reborn.json` → `loot_table/starter_purse/reborn.json`，只给一次，旧档不补）。
 - 重生归来复活时，Human 的通用虚弱句里混进三句重生专属的（`meridian_humanoid.revival.weak.reborn.1–3`，登记在 `OriginTalents.initialize`）。
   身体宿主不在、前置卷没会时这次不算发成，出身附属下次进服再发。一个出身写几条就按写的先后学。
   这一类放在本仓不放功法库：出身附属要 Human 或本仓的身体宿主才能初始化，功法库自己的测试装配里没有。

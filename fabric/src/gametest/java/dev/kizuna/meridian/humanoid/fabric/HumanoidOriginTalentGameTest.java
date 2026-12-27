@@ -50,6 +50,8 @@ public final class HumanoidOriginTalentGameTest {
     /** 重生的麻烦两行：仇家、恶名。 */
     private static final int REBORN_THREATS = 2;
     private static final int REBORN_COINS = 90;
+    /** 和剧情仓三个出身一样，开局三份干粮。 */
+    private static final int REBORN_RATIONS = 3;
     private static final BlockPos VILLAGER_AT = new BlockPos(1, 2, 1);
     private static final long SEED = 1;
     private static final int FIRST_MIN = 6;
@@ -106,6 +108,8 @@ public final class HumanoidOriginTalentGameTest {
                     Identifier.parse("meridian_currency:copper_cash"));
             int coins = player.getInventory().countItem(copper);
             check(context, coins == REBORN_COINS, "重生开局铜钱 " + coins + " 文，应为 " + REBORN_COINS);
+            int rations = player.getInventory().countItem(net.minecraft.world.item.Items.BREAD);
+            check(context, rations == REBORN_RATIONS, "重生开局干粮 " + rations + " 份，应为 " + REBORN_RATIONS);
             var lines = HumanRevivalLines.candidates(player);
             for (int index = 1; index <= 3; index++) {
                 String key = OriginTalents.REVIVAL_LINE + index;

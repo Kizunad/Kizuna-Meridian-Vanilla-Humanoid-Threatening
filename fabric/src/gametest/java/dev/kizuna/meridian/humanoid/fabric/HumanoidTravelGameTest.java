@@ -12,6 +12,7 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
@@ -22,6 +23,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.behavior.YieldJobSite;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.npc.villager.VillagerProfession;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
@@ -130,6 +135,168 @@ public final class HumanoidTravelGameTest {
             lane.close();
         });
     }
+
+    /** 路边十几格外有一只没人占的木桶：没活计的村民会看上它当工位，过路的不许拐去占，沿着路走完。 */
+    @GameTest(maxTicks = TIMEOUT, environment = PoiLures.DAYTIME)
+    public void travellerIgnoresAFreeJobSiteByTheRoad(GameTestHelper context) {
+        Lane lane = Lane.open(context, 20);
+        BlockPos barrel = HumanoidTravels.ground(context.getLevel(), lane.road().getFirst().offset(BARREL_AHEAD, 0, BARREL_ASIDE))
+                .orElseThrow();
+        context.getLevel().setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
+        Mob mob = lane.walk(UUID.randomUUID(), 1);
+        PoiLures.own(context.getLevel(), mob, MemoryModuleType.POTENTIAL_JOB_SITE, barrel);
+        double road = lane.road().getFirst().getZ() + 0.5;
+        double[] strayed = {0};
+        boolean[] tempted = {false};
+        each(context, mob, () -> {
+            strayed[0] = Math.max(strayed[0], Math.abs(mob.getZ() - road));
+            tempted[0] |= PoiLures.drawnTo(mob, barrel);
+            check(context, strayed[0] <= OFF_ROAD, "拐去占工位了：离开路 " + strayed[0] + " 格，人在 " + mob.position());
+        });
+        waitUntil(context, mob::isRemoved, () -> {
+            check(context, tempted[0], "前提不成立：一路上原版没领他去那只木桶");
+            context.getLevel().setBlockAndUpdate(barrel, Blocks.AIR.defaultBlockState());
+            lane.close();
+        });
+    }
+
+    /** 镇民来回走一趟，路边就是木桶、床、钟：一样都不认；交还、开回 AI 以后，原版照样认。 */
+    @GameTest(maxTicks = TIMEOUT, environment = PoiLures.DAYTIME)
+    public void travellerClaimsNoFreeJobSiteBedOrBell(GameTestHelper context) {
+        Yard yard = Yard.open(context, 22);
+        PoiLures lures = PoiLures.place(context, yard.at(-2, 4));
+        Villager mob = yard.villager(8);
+        check(context, HumanoidTravels.take(mob, yard.trip(HumanoidTravels.Finish.HAND_BACK, 8, 0, -8, 0, 8, 0, -8)), "没上路");
+        each(context, mob, () -> {
+            if (HumanoidTravels.travelling(mob)) {
+                check(context, lures.claimed(mob).isEmpty(), "派着走的路上认领了：" + lures.claimed(mob));
+            }
+        });
+        ended(context, mob, HumanoidTravels.Outcome.ARRIVED, () -> {
+            check(context, lures.claimed(mob).isEmpty(), "走了一趟认领了：" + lures.claimed(mob));
+            mob.setNoAi(false /* noAi */);
+            waitUntil(context, () -> lures.claimedAll(mob), () -> {
+                lures.clear();
+                yard.close(mob);
+            });
+        });
+    }
+
+    /** 早有家、有活计、有集合处的，派着走一趟回来，三样都还是他的。 */
+    @GameTest(maxTicks = TIMEOUT, environment = PoiLures.DAYTIME)
+    public void sentVillagerKeepsHisOwnHomeAndWork(GameTestHelper context) {
+        Yard yard = Yard.open(context, 23);
+        ServerLevel level = context.getLevel();
+        PoiLures lures = PoiLures.place(context, yard.at(-2, 4));
+        Villager mob = yard.villager(8);
+        fisherman(level, mob);
+        PoiLures.own(level, mob, MemoryModuleType.HOME, lures.bed());
+        PoiLures.own(level, mob, MemoryModuleType.JOB_SITE, lures.barrel());
+        PoiLures.own(level, mob, MemoryModuleType.MEETING_POINT, lures.bell());
+        String own = lures.claimed(mob);
+        check(context, HumanoidTravels.take(mob, yard.trip(HumanoidTravels.Finish.HAND_BACK, 8, 0, -8)), "没上路");
+        ended(context, mob, HumanoidTravels.Outcome.ARRIVED, () -> {
+            check(context, lures.claimed(mob).equals(own), "原来是 " + own + "，走了一趟成了 " + lures.claimed(mob));
+            lures.clear();
+            yard.close(mob);
+        });
+    }
+
+    /** 旁人把看上的工位让给同行：同行正派着走就不让给他，站定交还以后照样让。 */
+    @GameTest(maxTicks = TIMEOUT, environment = PoiLures.DAYTIME)
+    public void jobSiteIsNotHandedToASentVillager(GameTestHelper context) {
+        Yard yard = Yard.open(context, 24);
+        ServerLevel level = context.getLevel();
+        PoiLures lures = PoiLures.place(context, yard.at(-2, 4));
+        Villager mob = yard.villager(8);
+        fisherman(level, mob);
+        Villager giver = yard.villager(10);
+        check(context, HumanoidTravels.take(mob, yard.trip(HumanoidTravels.Finish.HAND_BACK, 8, 4)), "没上路");
+        offer(level, giver, mob, lures.barrel());
+        check(context, !mob.getBrain().hasMemoryValue(MemoryModuleType.POTENTIAL_JOB_SITE), "派着走的路上收下了别人让的工位");
+        ended(context, mob, HumanoidTravels.Outcome.ARRIVED, () -> {
+            offer(level, giver, mob, lures.barrel());
+            check(context, mob.getBrain().hasMemoryValue(MemoryModuleType.POTENTIAL_JOB_SITE), "交还以后也没人肯让工位给他了");
+            lures.clear();
+            giver.discard();
+            yard.close(mob);
+        });
+    }
+
+    /** 动身前就看上了路边的木桶：派着走，打它跟前过也不当场就职；交还、开回 AI 以后照样就职。 */
+    @GameTest(maxTicks = TIMEOUT, environment = PoiLures.DAYTIME)
+    public void passingVillagerTakesNoJobOnTheRoad(GameTestHelper context) {
+        Yard yard = Yard.open(context, 25);
+        ServerLevel level = context.getLevel();
+        BlockPos barrel = HumanoidTravels.ground(level, yard.at(0, 1)).orElseThrow();
+        level.setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
+        Villager mob = yard.villager(8);
+        PoiLures.own(level, mob, MemoryModuleType.POTENTIAL_JOB_SITE, barrel);
+        check(context, HumanoidTravels.take(mob, yard.trip(HumanoidTravels.Finish.HAND_BACK, 8, 0, -8)), "没上路");
+        boolean[] passed = {false};
+        each(context, mob, () -> {
+            if (HumanoidTravels.travelling(mob)) {
+                // 原版就是这么判的：看上的工位离他不到 2 格，当场就职。
+                passed[0] |= barrel.closerToCenterThan(mob.position(), 2)
+                        && mob.getBrain().hasMemoryValue(MemoryModuleType.POTENTIAL_JOB_SITE);
+                check(context, !employed(mob), "派着走的路上就职了，人在 " + mob.position());
+            }
+        });
+        ended(context, mob, HumanoidTravels.Outcome.ARRIVED, () -> {
+            check(context, passed[0], "前提不成立：没带着看上的工位从木桶跟前过");
+            check(context, !employed(mob), "走了一趟就职了");
+            mob.setNoAi(false /* noAi */);
+            waitUntil(context, () -> employed(mob), () -> {
+                level.setBlockAndUpdate(barrel, Blocks.AIR.defaultBlockState());
+                yard.close(mob);
+            });
+        });
+    }
+
+    private static boolean employed(Villager mob) {
+        return mob.getBrain().hasMemoryValue(MemoryModuleType.JOB_SITE)
+                || !mob.getVillagerData().profession().is(VillagerProfession.NONE);
+    }
+
+    private static void fisherman(ServerLevel level, Villager mob) {
+        // 原版就职也是这两步：换行当、重建大脑；不重建，他还拿没活计的那套去核工位，当场就把工位忘了。
+        // 有点经验：没工位又没经验的，原版下一刻就让他丢了行当。
+        mob.setVillagerXp(1);
+        mob.setVillagerData(mob.getVillagerData().withProfession(level.registryAccess(), VillagerProfession.FISHERMAN));
+        mob.refreshBrain(level);
+    }
+
+    private static void offer(ServerLevel level, Villager giver, Villager taker, BlockPos site) {
+        // 直接跑原版让工位那一件事，不等它自己轮到。
+        giver.getBrain().setMemory(MemoryModuleType.POTENTIAL_JOB_SITE, GlobalPos.of(level.dimension(), site));
+        giver.getBrain().setMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES, List.of(taker));
+        YieldJobSite.create(0.5F).tryStart(level, giver, level.getGameTime());
+    }
+
+    /** 过路的半路放手、开回 AI：他就归原版管，自己走去认工位。 */
+    @GameTest(maxTicks = TIMEOUT, environment = PoiLures.DAYTIME)
+    public void releasedTravellerIsFreeAgain(GameTestHelper context) {
+        Lane lane = Lane.open(context, 21);
+        UUID visit = UUID.randomUUID();
+        Mob mob = lane.walk(visit, 1);
+        context.runAfterDelay(WARM_UP, () -> {
+            HumanoidTravels.release(visit);
+            check(context, !HumanoidTravels.travelling(mob), "放了手还登记着");
+            BlockPos barrel = HumanoidTravels.ground(context.getLevel(), mob.blockPosition().offset(0, 0, -BARREL_ASIDE))
+                    .orElseThrow();
+            context.getLevel().setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
+            waitUntil(context, () -> mob.getBrain().hasMemoryValue(MemoryModuleType.JOB_SITE), () -> {
+                context.getLevel().setBlockAndUpdate(barrel, Blocks.AIR.defaultBlockState());
+                mob.discard();
+                lane.close();
+            });
+        });
+    }
+
+    /** 木桶在路西头往东这么远、往路外这么远；走路时离开路中线最多这么远。 */
+    private static final int BARREL_AHEAD = 40;
+    private static final int BARREL_ASIDE = 18;
+    private static final double OFF_ROAD = 4;
 
     @GameTest(maxTicks = TIMEOUT)
     public void pausesOnCallAndGoesOn(GameTestHelper context) {
@@ -460,6 +627,11 @@ public final class HumanoidTravelGameTest {
         Mob arrive(int east) {
             return HumanoidVisitors.arrive(context.getLevel(), at(east, 0), UUID.randomUUID(), Component.literal("住户"),
                     new HumanoidVisitors.Guest<>(EntityTypes.VINDICATOR, null)).orElseThrow();
+        }
+
+        Villager villager(int east) {
+            return HumanoidVisitors.arrive(context.getLevel(), at(east, 0), UUID.randomUUID(), Component.literal("镇民"),
+                    new HumanoidVisitors.Guest<>(EntityTypes.VILLAGER, null)).orElseThrow();
         }
 
         HumanoidTravels.Journey trip(HumanoidTravels.Finish finish, int... east) {

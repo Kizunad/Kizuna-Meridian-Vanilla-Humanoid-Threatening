@@ -21,7 +21,8 @@ public final class HumanoidVolumeSourcesGameTest {
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void addonVolumeFragmentsBecomeCodexSources(GameTestHelper context) {
         // 袖手拳在自己的片段里给村民游炁、真炁两档都写了上卷；登记出去的来源里两档都要在。
-        var realms = HumanoidVolumeSources.sources(HumanoidBrain.config().volumes()).stream()
+        var realms = HumanoidVolumeSources
+                .sources(HumanoidBrain.config().volumes(), HumanoidVolumeSources::prerequisites).stream()
                 .filter(source -> source.getVolumeId().equals(SLEEVE_FIST_OUTER))
                 .map(VolumeSource::getKnower)
                 .filter(knower -> knower.getEntityType().equals(VILLAGER))

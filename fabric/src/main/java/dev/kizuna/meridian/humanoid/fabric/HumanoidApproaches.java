@@ -53,7 +53,16 @@ public final class HumanoidApproaches {
     private static final double PROGRESS = 1.0;
     private static final int STUCK_TICKS = 100;
     private static final double HOP_MIN_GAIN = 8;
+    /** 走到落脚点的卡住了又挪不动：过这么多刻再试一次。 */
+    private static final int RETRY_TICKS = 40;
+    /** 连着这么多次卡住都没有路通到落脚点，就不等超时，早早放弃，让发起方从别处重来。 */
+    private static final int DEAD_ENDS = 5;
     private static final double HOP_NEAREST_MARGIN = 12;
+    /**
+     * 走到落脚点的，寻路路长上限放到跟踪距离的几倍。原版寻路每看一次邻格就把「走了多远」盖成眼下这条路的，更绕的也盖，
+     * 宽巷里绕一圈实走 56 格会记成 96 格；上限只有 64 时判成走不到，人就走去隔墙最近的那一格站着。
+     */
+    private static final double DETOUR = 2;
     private static final Map<UUID, Walk> WALKS = new HashMap<>();
     private static final Map<UUID, Integer> ORPHANS = new HashMap<>();
 
@@ -98,6 +107,10 @@ public final class HumanoidApproaches {
         private Mob guest;
         private Phase phase = Phase.WALKING;
         private double best = Double.MAX_VALUE;
+        /** 剩下的路最短到过几格。 */
+        private double bestWay = Double.MAX_VALUE;
+        /** 连着几次卡住时没有路通到落脚点。 */
+        private int deadEnds;
         private int movedAt;
         /** 上次派路时他站的地方。 */
         private Vec3 steeredAt = Vec3.ZERO;
@@ -184,6 +197,9 @@ public final class HumanoidApproaches {
             spawned++;
             T guest = arrived.get();
             reach(guest, plan.farthest());
+            if (spot != null) {
+                guest.getNavigation().setRequiredPathLength((float) (DETOUR * (plan.farthest() + WATCH_MARGIN)));
+            }
             guest.setNoAi(false /* noAi */);
             // 落在实体分区还不可访问的区块里（方块已加载、实体还没挂上）的不要：既走不动，日后撤走按 uuid 也找不到它。
             if (level.getEntity(visit) != guest) {
@@ -242,7 +258,7 @@ public final class HumanoidApproaches {
      */
     static void interrupt(Mob mob) {
         if (onTheWay(mob)) {
-            WALKS.remove(mob.getUUID());
+            settle(mob, WALKS.remove(mob.getUUID()));
             mob.removeTag(WALKER_TAG);
         }
     }
@@ -251,6 +267,11 @@ public final class HumanoidApproaches {
     public static boolean onTheWay(Mob mob) {
         Walk walk = WALKS.get(mob.getUUID());
         return walk != null && walk.phase == Phase.WALKING;
+    }
+
+    /** 这个人此刻正照类人派的路走着（走来、过路、逃、躲、回岗、撤）：原版认床、认工位、认钟那几样先停着。 */
+    public static boolean sent(Mob mob) {
+        return HumanoidReactions.led(mob) || HumanoidTravels.travelling(mob);
     }
 
     /** 全服此刻还走在路上的来客。 */
@@ -335,14 +356,51 @@ public final class HumanoidApproaches {
             return;
         }
         guest.setTarget(null);
-        if (distance < walk.best - PROGRESS) {
-            walk.best = distance;
+        // 直线近了、或者剩下的路短了，都算在往前走：隔着院墙绕路时直线会越来越远，那不是走不动。
+        double way = way(guest, player, walk);
+        boolean nearer = distance < walk.best - PROGRESS;
+        boolean shorter = way < walk.bestWay - PROGRESS;
+        if (nearer || shorter) {
+            walk.best = Math.min(walk.best, distance);
+            walk.bestWay = Math.min(walk.bestWay, way);
             walk.movedAt = now;
-        } else if (now - walk.movedAt >= STUCK_TICKS && stuck(guest, distance) && hop(guest, player, walk, distance)) {
-            walk.movedAt = now;
-            walk.best = remaining(guest, player, walk);
+            walk.deadEnds = 0;
+        } else if (now - walk.movedAt >= STUCK_TICKS && stuck(guest, distance)) {
+            if (hop(guest, player, walk, distance)) {
+                walk.movedAt = now;
+                walk.best = remaining(guest, player, walk);
+                walk.bestWay = Double.MAX_VALUE;
+                walk.deadEnds = 0;
+            } else if (walk.spot != null) {
+                walk.movedAt = now - STUCK_TICKS + RETRY_TICKS;
+                walk.deadEnds = way == Double.MAX_VALUE ? walk.deadEnds + 1 : 0;
+                if (walk.deadEnds >= DEAD_ENDS) {
+                    LOGGER.info("来客 {} 没有路通到落脚点 {}（还差 {} 格），不等超时，放弃", visit,
+                            walk.spot.toShortString(), Math.round(distance));
+                    fail(guest, visit, walk);
+                    return;
+                }
+            }
         }
         steer(guest, player, walk);
+    }
+
+    /** 沿眼下这条路走到目的地还有几格；没有路、路不通、或者路不是去目的地的，给最大值。 */
+    private static double way(Mob guest, ServerPlayer player, Walk walk) {
+        var path = guest.getNavigation().getPath();
+        if (path == null || path.isDone() || !path.canReach()
+                || Vec3.atBottomCenterOf(path.getTarget()).distanceTo(around(player, walk.spot))
+                        > walk.plan.stopWithin() + 1) {
+            return Double.MAX_VALUE;
+        }
+        double length = 0;
+        Vec3 from = guest.position();
+        for (int i = path.getNextNodeIndex(); i < path.getNodeCount(); i++) {
+            Vec3 node = Vec3.atBottomCenterOf(path.getNodePos(i));
+            length += from.distanceTo(node);
+            from = node;
+        }
+        return length;
     }
 
     /** 离目的地还有几格：走到落脚点的量到那一格正中，走到玩家身边的量到玩家。 */
@@ -360,6 +418,7 @@ public final class HumanoidApproaches {
         // 停下，转向玩家，关掉 AI 交给发起方。
         walk.phase = Phase.ARRIVED;
         guest.removeTag(WALKER_TAG);
+        settle(guest, walk);
         if (guest.getBrain().checkMemory(MemoryModuleType.WALK_TARGET, MemoryStatus.REGISTERED)) {
             guest.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         }
@@ -378,8 +437,16 @@ public final class HumanoidApproaches {
         // 转成撤走：背离玩家走远，48 格内没人看得见满 3 秒才消失。
         walk.phase = Phase.FAILED;
         guest.removeTag(WALKER_TAG);
+        settle(guest, walk);
         HumanoidVisitors.withdraw(guest, walk.player);
         LOGGER.info("来客 {} 没走到，转成撤走", visit);
+    }
+
+    private static void settle(Mob guest, Walk walk) {
+        // 不再赶路了：路长上限收回到跟踪距离，往后寻路不多花。
+        if (walk.spot != null) {
+            guest.getNavigation().setRequiredPathLength((float) guest.getAttributeValue(Attributes.FOLLOW_RANGE));
+        }
     }
 
     static void face(Mob guest, LivingEntity target) {
@@ -464,12 +531,20 @@ public final class HumanoidApproaches {
             return false;
         }
         RandomGenerator random = RandomGenerator.of("L64X128MixRandom");
-        for (int attempt = 0; attempt < SPOT_TRIES; attempt++) {
+        Vec3 before = guest.position();
+        int tried = 0;
+        for (int attempt = 0; attempt < SPOT_TRIES && tried < SPAWN_TRIES; attempt++) {
             Optional<BlockPos> spot = candidate(player, around(player, walk.spot), nearest, farthest, random);
             if (spot.isPresent()) {
                 Vec3 to = Vec3.atBottomCenterOf(spot.get());
                 guest.getNavigation().stop();
                 guest.teleportTo(to.x, to.y, to.z);
+                // 走到落脚点的：挪过去要有路通到那一格，不然只是换个地方接着卡（隔墙、院里、屋顶上）。
+                if (walk.spot != null && !closesIn(guest, player, walk.spot)) {
+                    tried++;
+                    guest.teleportTo(before.x, before.y, before.z);
+                    continue;
+                }
                 LOGGER.info("来客 {} 卡在 {} 格外，没人看见时挪到 {}", guest.getUUID(), Math.round(distance), spot.get());
                 return true;
             }

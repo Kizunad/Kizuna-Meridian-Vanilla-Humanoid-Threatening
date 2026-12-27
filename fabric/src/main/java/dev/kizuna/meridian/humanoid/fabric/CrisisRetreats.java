@@ -15,6 +15,7 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
+import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.ai.util.LandRandomPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.DoorBlock;
@@ -75,6 +76,7 @@ final class CrisisRetreats {
         if (server.getTickCount() % CrisisEngine.STEP_TICKS == 0) {
             walk(server);
         }
+        land(server);
         if (server.getTickCount() % DOOR_TICKS == 0) {
             CrisisRaiders.retreats().keySet().forEach(id -> find(server, id).ifPresent(CrisisRetreats::pushDoor));
         }
@@ -98,6 +100,29 @@ final class CrisisRetreats {
                 door.setOpen(mob, mob.level(), state, at, true /* open */);
             }
         }
+    }
+
+    /** 该换步时正被打得离地的人：落地那一刻补走这一步。 */
+    private static void land(MinecraftServer server) {
+        AIRBORNE.retainAll(CrisisRaiders.retreats().keySet());
+        for (UUID id : List.copyOf(AIRBORNE)) {
+            Optional<Mob> found = find(server, id);
+            if (found.isEmpty()) {
+                AIRBORNE.remove(id);
+            } else if (!airborne(found.get())) {
+                away(found.get(), pace(found.get(), CrisisRaiders.retreats().get(id)));
+            }
+        }
+    }
+
+    /** 走地面的人悬在空中时原版不寻路，一律回空：那不是无路可走。 */
+    private static boolean airborne(Mob mob) {
+        return mob.getNavigation() instanceof GroundPathNavigation && !mob.onGround() && !mob.isInLiquid()
+                && !mob.isPassenger() && !mob.isNoGravity();
+    }
+
+    private static double pace(Mob mob, CrisisRaiders.Retreat retreat) {
+        return retreat.fleeing() ? HumanoidVisitors.fleePace(mob) : HumanoidVisitors.pace(mob);
     }
 
     private static void sweep() {
@@ -138,7 +163,7 @@ final class CrisisRetreats {
                 forget(entry.getKey());
                 continue;
             }
-            away(mob, entry.getValue().fleeing() ? HumanoidVisitors.fleePace(mob) : HumanoidVisitors.pace(mob));
+            away(mob, pace(mob, entry.getValue()));
         }
     }
 
@@ -177,6 +202,12 @@ final class CrisisRetreats {
         // 不打人；最近的玩家在 48 格内就朝背离他的方向走一段，没有就站着等消失。
         mob.setTarget(null);
         HumanoidApproaches.shunEaves(mob);
+        if (airborne(mob)) {
+            // 挨打腾空时换步：留着手里的路，落地再选。照走下去会当成无路可走，把路清掉、原地站满下一个 20 刻。
+            AIRBORNE.add(mob.getUUID());
+            return;
+        }
+        AIRBORNE.remove(mob.getUUID());
         Player nearest = mob.level().getNearestPlayer(mob, WATCHED_WITHIN);
         if (nearest == null) {
             return;
@@ -266,6 +297,7 @@ final class CrisisRetreats {
     }
 
     private static void forget(UUID id) {
+        AIRBORNE.remove(id);
         ORIGINS.remove(id);
         STUCK_LOGGED.remove(id);
         LAST_STEPS.remove(id);
@@ -275,6 +307,7 @@ final class CrisisRetreats {
     /** 上一步从哪儿出发、选的路终点在哪。 */
     private record Step(Vec3 from, Vec3 end) { }
 
+    private static final java.util.Set<UUID> AIRBORNE = new java.util.HashSet<>();
     private static final Map<UUID, Step> LAST_STEPS = new HashMap<>();
     private static final Map<UUID, List<Vec3>> BLOCKED = new HashMap<>();
     /** 一步（20 刻）挪不到这么远（格）算没走动：逃跑的步速一步少说走两三格。 */
@@ -306,6 +339,7 @@ final class CrisisRetreats {
         // 停服时清空待清表。
         ORPHANS.clear();
         STUCK_LOGGED.clear();
+        AIRBORNE.clear();
         LAST_STEPS.clear();
         BLOCKED.clear();
     }

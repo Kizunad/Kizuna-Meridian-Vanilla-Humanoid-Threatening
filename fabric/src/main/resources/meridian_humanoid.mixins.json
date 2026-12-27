@@ -8,6 +8,7 @@
     "CrossbowTempoMixin", "WitchUseMixin", "SpellcasterSpellGoalMixin", "EvokerWololoGoalMixin",
     "DonationLevelAccess", "DonationSectionAccess", "DonationStorageMixin",
     "ServerPlayerCrisisMixin", "VillagerOriginStandingMixin", "EntityTypeVolumeBirthMixin", "BaseSpawnerHumanoidMixin",
-    "BodyRotationSquareUpMixin"],
+    "BodyRotationSquareUpMixin", "BehaviorWalkTargetMixin", "AcquirePoiMixin",
+    "AssignProfessionFromJobSiteMixin", "YieldJobSiteMixin"],
   "injectors": {"defaultRequire": 1}
 }

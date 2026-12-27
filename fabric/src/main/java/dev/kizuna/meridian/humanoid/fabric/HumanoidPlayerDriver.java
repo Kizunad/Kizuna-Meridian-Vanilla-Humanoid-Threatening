@@ -6,6 +6,7 @@ import dev.kizuna.meridian.human.protocol.pb.ControlMessages.ControlRequest;
 import dev.kizuna.meridian.human.server.PlayerControlDriver;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponReach;
 import dev.kizuna.meridian.technique.server.TechniqueService;
 import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
@@ -86,7 +87,7 @@ public final class HumanoidPlayerDriver implements PlayerControlDriver {
         var body = BodyProtobuf.fromMessage(request.getBody());
         if (opponent != null) {
             HumanoidPlayerTechniques.choose(request, body, player, opponent).ifPresent(intent::setTechnique);
-            if (player.isWithinEntityInteractionRange(opponent, 0) && player.hasLineOfSight(opponent)) {
+            if (TechniqueWeaponReach.reaches(player, opponent) && player.hasLineOfSight(opponent)) {
                 intent.setAttackUuid(opponent.getStringUUID());
                 return TTL_TICKS;
             }
