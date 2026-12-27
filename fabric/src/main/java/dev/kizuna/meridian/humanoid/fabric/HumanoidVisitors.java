@@ -54,6 +54,7 @@ public final class HumanoidVisitors {
         HumanoidApproaches.register();
         HumanoidTravels.register();
         HumanoidReactions.register();
+        HumanoidSwim.register();
     }
 
     public static Optional<Villager> arrive(ServerLevel level, BlockPos feet, UUID visit, Component name) {

@@ -7,6 +7,7 @@ import dev.kizuna.meridian.humanoid.fabric.HumanoidCharmController;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidEscape;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidRestrictions;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidSwim;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -49,6 +50,7 @@ public abstract class MobTechniqueMixin {
         Mob mob = (Mob) (Object) this;
         if (!mob.level().isClientSide()) {
             HumanoidBrain.finishGuardTurn(mob);
+            HumanoidSwim.rouse(mob);
         }
     }
 
@@ -61,8 +63,14 @@ public abstract class MobTechniqueMixin {
             callback.cancel();
             return;
         }
+        if (HumanoidSwim.tick(mob)) {
+            // 落在深水里、没有通到岸上的路：这一 tick 只管往最近的岸游。
+            callback.cancel();
+            return;
+        }
         if (HumanoidEscape.tick(mob)) {
             // 正在拆挡路的方块：这一 tick 不决策、不走原版 AI，免得被拉走。
+            HumanoidSwim.floatAlone(mob);
             callback.cancel();
             return;
         }

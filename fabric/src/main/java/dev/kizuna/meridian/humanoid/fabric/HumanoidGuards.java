@@ -64,6 +64,7 @@ final class HumanoidGuards {
 
     static void hold(Brain<Villager> brain, ServerLevel world, Villager villager) {
         // 记忆和感知照常推进（才看得见来的人），原版的躲藏、敲钟这些任务停掉；离钟远于守卫半径就走过去，到了就站住。
+        HumanoidSwim.keepAfloat(villager);
         var invoker = (BrainHumanoidInvoker) brain;
         invoker.meridian$tickMemories();
         invoker.meridian$tickSensors(world, villager);

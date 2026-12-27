@@ -58,6 +58,8 @@
       "dev.kizuna.meridian.humanoid.fabric.HumanoidCrisisOutcomeGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidApproachGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidTravelGameTest",
+      "dev.kizuna.meridian.humanoid.fabric.HumanoidSwimGameTest",
+      "dev.kizuna.meridian.humanoid.fabric.HumanoidDeathGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidReceiptGameTest",
       "dev.kizuna.meridian.humanoid.fabric.RetiredRaidGameTest",
       "dev.kizuna.meridian.humanoid.fabric.HumanoidCrisisOmenGameTest",

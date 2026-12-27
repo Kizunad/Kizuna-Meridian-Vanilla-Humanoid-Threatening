@@ -36,6 +36,8 @@ public final class HumanoidVillagerAdapter {
             brain.tick(world, villager);
             return;
         }
+        // 原版大脑的浮水任务这时不跑，自己浮。
+        HumanoidSwim.keepAfloat(villager);
         var invoker = (BrainHumanoidInvoker) brain;
         invoker.meridian$tickMemories();
         invoker.meridian$tickSensors(world, villager);
