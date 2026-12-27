@@ -3,6 +3,7 @@ package dev.kizuna.meridian.humanoid.fabric;
 import dev.kizuna.meridian.humanoid.server.HumanoidSpecies;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLeapAccess;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -25,7 +26,8 @@ import net.minecraft.world.phys.Vec3;
 /**
  * 掉进深水的类人：先浮住，再朝最近的岸游。村民身体的浮水是原版大脑里的一条任务，类人大脑接手时那条不跑，这里补上；
  * 灾厄村民、流浪商人、女巫的浮水是原版目标，不受影响，但原版要等到闲逛才上岸，这里一并接过来。
- * 手上有通到岸上、真在往前挪的路时不插手（追人过河、赶路过河照走）；上了岸就把脚下还给原来那一方。
+ * 手上有通到岸上、真在往前挪的路时不插手（赶路过河、逃命照走）；上了岸就把脚下还给原来那一方。
+ * 对手在岸上的先上岸再打，朝对手那边的岸游；对手也在水里、近在手边的就地打，两边都没动静了照样上岸。
  * 只管原版本来就会浮的种类：僵尸、骷髅、猪灵照旧沉底。
  */
 public final class HumanoidSwim {
@@ -49,6 +51,11 @@ public final class HumanoidSwim {
     private static final int DIRECTIONS = 16;
     /** 对手近到这么几格，在水里接着打。 */
     private static final double MELEE = 3;
+    /** 被人挡住时往侧面让这么远、让这么多刻，再重新找岸。 */
+    private static final double ASIDE = 1.5;
+    private static final int ASIDE_TICKS = 40;
+    /** 贴到这么近算挡着。 */
+    private static final double TOUCHING = 0.4;
     private static final Map<UUID, Swim> SWIMS = new HashMap<>();
 
     /** 一次落水。 */
@@ -56,15 +63,21 @@ public final class HumanoidSwim {
         private int since;
         private Vec3 from;
         private int movedAt;
+        private int foughtAt;
         private boolean steering;
         private Path path;
         private Vec3 heading;
+        private double pace;
         private int searchAt;
+        /** 朝对手那边游不动过，这次落水就只找最近的岸。 */
+        private boolean balked;
+        private boolean left;
 
         private Swim(Mob mob) {
             since = mob.tickCount;
             from = mob.position();
             movedAt = mob.tickCount;
+            foughtAt = mob.tickCount;
         }
     }
 
@@ -131,6 +144,10 @@ public final class HumanoidSwim {
             swim.from = mob.position();
             swim.movedAt = mob.tickCount;
         }
+        if (swinging(mob) || HumanoidTechniqueHost.hasActiveCast(mob)) {
+            // 出招只记在这里，不算挪动。
+            swim.foughtAt = mob.tickCount;
+        }
         if (!swim.steering) {
             if (!roused && !stranded(mob, swim)) {
                 return false;
@@ -161,12 +178,12 @@ public final class HumanoidSwim {
     }
 
     private static boolean swims(Mob mob) {
-        // 原版会浮的类人才管；被捆着、点了穴、坐着被制住、骑着东西、正出招或跃在半空的不管。
+        // 原版会浮的类人才管；被捆着、点了穴、坐着被制住、骑着东西或跃在半空的不管。
         return mob.isAlive() && !mob.isPassenger() && !mob.isLeashed() && mob.getNavigation().canFloat()
                 && HumanoidSpecies.fromEntityId(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString()).isPresent()
                 && !HumanoidSpeciesHooks.excluded(mob) && mob.getPose() != Pose.SITTING
                 && !mob.entityTags().contains(HumanoidEscape.RESTRAINED_TAG)
-                && !TechniqueAfflictions.immobilized(mob) && !HumanoidTechniqueHost.hasActiveCast(mob)
+                && !TechniqueAfflictions.immobilized(mob)
                 && ((TechniqueLeapAccess) mob).meridian$getLeap() == null;
     }
 
@@ -184,9 +201,12 @@ public final class HumanoidSwim {
         if (mob.tickCount - swim.since < GRACE_TICKS) {
             return false;
         }
-        LivingEntity foe = HumanoidBrain.opponent(mob).orElse(mob.getTarget());
-        if (foe != null && foe.isAlive() && foe.isInWater() && mob.distanceTo(foe) <= MELEE) {
-            return false;
+        LivingEntity foe = foe(mob);
+        if (foe != null && foe.isInWater() && mob.distanceTo(foe) <= MELEE) {
+            return mob.tickCount - Math.max(swim.movedAt, swim.foughtAt) >= STALLED_TICKS;
+        }
+        if (foe != null && !foe.isInWater() && !leaving(mob)) {
+            return true;
         }
         if (mob.tickCount - swim.movedAt >= STALLED_TICKS) {
             return true;
@@ -199,6 +219,32 @@ public final class HumanoidSwim {
         return water(mob, path.getEndNode().asBlockPos()) && (foe == null || !foe.isInWater());
     }
 
+    /** 真在挥手。村民身体不推进挥手的计时，挥过一次标记就再不落下，只看标记会当他一直在打。 */
+    static boolean swinging(Mob mob) {
+        return mob.swinging && mob.swingTime > 0;
+    }
+
+    private static LivingEntity foe(Mob mob) {
+        LivingEntity foe = HumanoidBrain.opponent(mob).orElse(mob.getTarget());
+        return foe != null && foe.isAlive() ? foe : null;
+    }
+
+    private static boolean leaving(Mob mob) {
+        // 在逃、在撤、走来路上的：脚下的去处不是对手。
+        return HumanoidReactions.led(mob) || HumanoidBrain.directive(mob.getUUID())
+                .filter(directive -> directive.pace() == HumanoidMotion.Pace.FLEE).isPresent();
+    }
+
+    /** 对手在岸上时通到他跟前的路；游不过去的为空。不走这条，追人过河会被拉回原来那边。 */
+    private static Optional<Path> towardFoe(Mob mob) {
+        LivingEntity foe = foe(mob);
+        if (foe == null || foe.isInWater() || leaving(mob)) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(mob.getNavigation().createPath(foe, 0))
+                .filter(path -> path.canReach() && !water(mob, path.getEndNode().asBlockPos()));
+    }
+
     private static boolean steer(Mob mob, Swim swim) {
         var navigation = mob.getNavigation();
         boolean arrived = swim.path == null || swim.path.isDone();
@@ -206,23 +252,69 @@ public final class HumanoidSwim {
         if (mob.tickCount >= swim.searchAt && (arrived || stalled)) {
             swim.searchAt = mob.tickCount + SEARCH_TICKS;
             swim.movedAt = mob.tickCount;
-            Set<BlockPos> shores = shores(mob);
-            swim.path = shores.isEmpty() ? null : navigation.createPath(shores, 0);
-            swim.heading = shores.isEmpty() ? farShore(mob).orElse(null) : null;
+            // 有对手的按自己的腿力放开了游，不慢悠悠晃过去。
+            double pace = HumanoidVisitors.pace(mob);
+            swim.pace = foe(mob) == null ? pace : Math.max(pace, HumanoidRunning.pace(mob));
+            swim.balked |= stalled;
+            Optional<Vec3> aside = stalled ? aside(mob, swim) : Optional.empty();
+            if (aside.isPresent()) {
+                swim.searchAt = mob.tickCount + ASIDE_TICKS;
+                swim.path = null;
+                swim.heading = aside.get();
+                return paddle(mob, swim);
+            }
+            // 朝对手那边游不动了就改去最近的岸。
+            Optional<Path> chase = swim.balked ? Optional.empty() : towardFoe(mob);
+            Set<BlockPos> shores = chase.isPresent() ? Set.of() : shores(mob);
+            swim.path = chase.orElseGet(() -> shores.isEmpty() ? null : navigation.createPath(shores, 0));
+            swim.heading = swim.path == null && shores.isEmpty() ? farShore(mob).orElse(null) : null;
         }
         if (swim.path != null && !swim.path.isDone()) {
             // 赶路那边每拍会重新派路，这里换回来。
             if (navigation.getPath() != swim.path) {
-                navigation.moveTo(swim.path, HumanoidVisitors.pace(mob));
+                navigation.moveTo(swim.path, swim.pace);
             }
+            // 去处没变时寻路会把大脑先前那条路原样还回来，速度也还是大脑定的，单独换掉。
+            navigation.setSpeedModifier(swim.pace);
         } else if (swim.heading != null) {
-            navigation.stop();
-            mob.getMoveControl().setWantedPosition(swim.heading.x, mob.getY(), swim.heading.z, HumanoidVisitors.pace(mob));
+            return paddle(mob, swim);
         } else {
             return false;
         }
         navigation.tick();
         return drift(mob);
+    }
+
+    /** 不走寻路，直着朝一处游。 */
+    private static boolean paddle(Mob mob, Swim swim) {
+        mob.getNavigation().stop();
+        mob.getMoveControl().setWantedPosition(swim.heading.x, mob.getY(), swim.heading.z, swim.pace);
+        return drift(mob);
+    }
+
+    /** 有人贴身挡着时往他侧面让开的去处。寻路不认活物，不让开的话每回找到的都是同一条挡着的路。 */
+    private static Optional<Vec3> aside(Mob mob, Swim swim) {
+        LivingEntity blocker = mob.level().getEntitiesOfClass(LivingEntity.class,
+                        mob.getBoundingBox().inflate(TOUCHING),
+                        other -> other != mob && other.isAlive() && !other.isSpectator())
+                .stream().min(Comparator.comparingDouble(mob::distanceToSqr)).orElse(null);
+        if (blocker == null) {
+            return Optional.empty();
+        }
+        Vec3 toward = blocker.position().subtract(mob.position()).horizontal();
+        if (toward.lengthSqr() < 1.0E-4) {
+            toward = mob.getLookAngle().horizontal();
+        }
+        // 一直往同一边让，挡着的是一排人也绕得过去；那边是墙才换边。
+        Vec3 left = new Vec3(-toward.z, 0, toward.x).normalize().scale(ASIDE);
+        for (int side = 0; side < 2; side++) {
+            Vec3 way = swim.left ? left : left.reverse();
+            if (mob.level().noCollision(mob, mob.getBoundingBox().move(way))) {
+                return Optional.of(mob.position().add(way));
+            }
+            swim.left = !swim.left;
+        }
+        return Optional.empty();
     }
 
     private static boolean drift(Mob mob) {
