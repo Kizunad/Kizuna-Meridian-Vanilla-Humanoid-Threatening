@@ -153,6 +153,12 @@ final class HumanoidActions {
     private static void assault(Turn turn) {
         // 先求解并确认实际起跳，再在同一 tick 起手；失败起跳不能伪造空中施放。
         LivingEntity opponent = opponentEntity(turn);
+        if (HumanoidReach.apart(turn.mob(), opponent)) {
+            // 对手在高处：跃得上去就先上去，落了地再出手；跃不上去照旧找路。
+            turn.mind().direct(HumanoidMotion.Directive.FOLLOWING);
+            leapUp(turn.mob(), opponent).ifPresent(spot -> TechniqueLeaps.leapToward(turn.mob(), spot));
+            return;
+        }
         Vec3 landing = assaultLanding(turn.mob(), opponent);
         var preview = TechniqueLeaps.preview(turn.mob(), landing);
         turn.mind().direct(HumanoidMotion.Directive.FOLLOWING);
@@ -178,6 +184,15 @@ final class HumanoidActions {
             return;
         }
         cast(turn, strike.get().technique(), Decision.Movement.FOLLOW);
+    }
+
+    /** 高低错开时，一跃落得到对手跟前、和他同一层的落点；没有轻身、或者落不到那一层，为空。 */
+    static Optional<Vec3> leapUp(Mob mob, LivingEntity opponent) {
+        Vec3 landing = assaultLanding(mob, opponent);
+        return TechniqueLeaps.preview(mob, landing)
+                .filter(preview -> preview.landing().distanceTo(landing) <= LANDING_DEVIATION_TOLERANCE)
+                .filter(preview -> Math.abs(preview.landing().y - opponent.getY()) < 1)
+                .map(preview -> landing);
     }
 
     static Vec3 assaultLanding(Mob mob, LivingEntity opponent) {

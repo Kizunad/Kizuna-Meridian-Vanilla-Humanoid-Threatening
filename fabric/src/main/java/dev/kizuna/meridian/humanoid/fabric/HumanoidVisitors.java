@@ -305,7 +305,9 @@ public final class HumanoidVisitors {
             guest.addTag(allowed);
         }
         guest.setTarget(opponent);
-        guest.getNavigation().moveTo(opponent, HumanoidRunning.pace(guest));
+        if (!HumanoidReach.holding(guest)) {
+            guest.getNavigation().moveTo(opponent, HumanoidRunning.pace(guest));
+        }
         if (guest.isWithinMeleeAttackRange(opponent) && guest.hasLineOfSight(opponent)) {
             guest.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
             var level = (ServerLevel) guest.level();

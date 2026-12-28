@@ -145,6 +145,8 @@ final class HumanoidRepertoires {
         var readyStrikes = castable.stream()
                 .filter(entry -> entry.role() == AiRole.AI_ROLE_UNSPECIFIED)
                 .filter(entry -> firstStrike(entry.definition()).isPresent())
+                .filter(entry -> opponent.map(foe -> !HumanoidReach.apart(mob, foe.entity())).orElse(true)
+                        || firstStrike(entry.definition()).orElseThrow().kind() == Kind.RANGED)
                 .filter(entry -> peddlerStrikeAllowed(source, opponent, entry))
                 .filter(entry -> HumanoidWayfarerAi.allowed(mob, body, entry.definition(), source.target()))
                 .filter(entry -> opponent.map(foe -> HumanoidMeleeGuard.reaches(mob, foe.entity(),

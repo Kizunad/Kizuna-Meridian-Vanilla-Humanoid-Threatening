@@ -38,6 +38,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Witch;
+import net.minecraft.world.entity.monster.illager.SpellcasterIllager;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.ai.goal.GoalSelector;
 import net.minecraft.world.phys.Vec3;
@@ -288,12 +289,32 @@ public final class HumanoidBrain {
         Decision ordinary = HumanoidTactics.decide(encounter, stance, readout.repertoire(),
                 HumanoidPartingShots.tactics(mob, config.response().tactics()));
         Decision techniqueDecision = HumanoidWayfarerAi.continueOrEscape(self, stance, readout, ordinary);
+        if (holdsOff(mob, opponent.entity(), stance, readout)) {
+            record(mob, mind, stance, Decision.of(Decision.Action.HOLD, "对手在够不着的高低，退开守着"));
+            mind.clearCastPlan();
+            // 有轻身、一跃上得去的先上去；跃不起来（腿没力气）才退。
+            var up = HumanoidActions.leapUp(mob, opponent.entity());
+            if (up.isEmpty() || TechniqueLeaps.leapToward(mob, up.get()) != TechniqueLeaps.Jump.LEAP) {
+                mind.direct(HumanoidReach.post(mob, opponent.entity(), mind.directive()));
+            }
+            return;
+        }
         MovementContext movementContext = new MovementContext(mob, mind, body, stance, self, techniqueDecision);
         Decision decision = movementDecision(movementContext);
         record(mob, mind, stance, decision);
         HumanoidActions.execute(new HumanoidActions.Turn(mob, mind, body, readout, Optional.of(opponent)),
                 decision);
         scheduleCastPlan(mob, mind, readout, opponent);
+    }
+
+    private static boolean holdsOff(Mob mob, LivingEntity target,
+                                    HumanoidAssessment.Stance stance, HumanoidRepertoires.Readout readout) {
+        // 撤退的、有远程可用的照各自的打法，不在这里守。
+        boolean melee = stance == HumanoidAssessment.Stance.ENGAGE
+                && !readout.means().contains(Fighter.Means.CASTING)
+                && readout.repertoire().strikes().isEmpty() && readout.volleyReach().isEmpty()
+                && !HumanoidPartingShots.armed(mob) && !(mob instanceof SpellcasterIllager);
+        return HumanoidReach.holdOff(mob, target, melee);
     }
 
     private static HumanoidAssessment.Stance assess(Mob mob, HumanoidMind mind, Fighter self, Fighter other,

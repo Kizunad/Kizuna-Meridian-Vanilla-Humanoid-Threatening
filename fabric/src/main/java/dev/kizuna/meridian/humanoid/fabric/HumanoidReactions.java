@@ -832,7 +832,9 @@ public final class HumanoidReactions {
         } else {
             mob.setNoAi(false /* noAi */);
             mob.setTarget(opponent);
-            mob.getNavigation().moveTo(opponent, HumanoidRunning.pace(mob));
+            if (!HumanoidReach.holding(mob)) {
+                mob.getNavigation().moveTo(opponent, HumanoidRunning.pace(mob));
+            }
         }
     }
 

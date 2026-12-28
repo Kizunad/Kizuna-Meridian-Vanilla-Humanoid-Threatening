@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.humanoid.fabric;
 
 import dev.kizuna.meridian.vanilla.fabric.VanillaDamageFabric;
+import dev.kizuna.meridian.vanilla.fabric.VanillaDamageTypeTags;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,10 @@ public final class HumanoidDeathGameTest {
     private static final int VOID_TICKS = 60;
     /** 原版每半秒一下；三秒里最多挨六下。 */
     private static final int VOID_HITS = 6;
+    /** 满血至少撑到第四下，和原版一样来得及自救。 */
+    private static final int VOID_HITS_LEAST = 4;
+    /** 落点是随机的，多摔几个人，免得碰巧没砸中要害就算过。 */
+    private static final int VOID_PLAYERS = 20;
     private static final float VOID_DAMAGE = 4;
     /** 死透以后再看这么久，倒地动画放完、实体移除都在里面。 */
     private static final int AFTERMATH = 40;
@@ -90,6 +95,16 @@ public final class HumanoidDeathGameTest {
 
     @GameTest
     public void theVoidKillsAPlayerAtTheSamePace(GameTestHelper context) {
+        // 落点只许是腿脚：一下的量比胸口的血还多，落在胸口就当场死。
+        context.assertTrue(VanillaDamageTypeTags.aim(context.getLevel().damageSources().fellOutOfWorld())
+                .filter("legs"::equals).isPresent(), "虚空的伤没有从腿脚吃起");
+        for (int i = 0; i < VOID_PLAYERS; i++) {
+            fallToDeath(context);
+        }
+        context.succeed();
+    }
+
+    private static void fallToDeath(GameTestHelper context) {
         // 测试玩家不自己走 tick，照原版的点数和次数一下一下打。
         ServerPlayer player = context.makeMockServerPlayerInLevel();
         try {
@@ -101,14 +116,13 @@ public final class HumanoidDeathGameTest {
                 player.invulnerableTime = 0;
                 player.hurtServer(context.getLevel(), player.damageSources().fellOutOfWorld(), VOID_DAMAGE);
                 hits++;
-                context.assertTrue(hits > 1 || player.isAlive(), "玩家掉进虚空一下就死了，比原版快");
             }
             System.out.println("[void] player 挨了 " + hits + " 下，剩 " + player.getHealth());
             context.assertTrue(!player.isAlive(), "玩家挨了 " + hits + " 下虚空还活着，剩 " + player.getHealth());
+            context.assertTrue(hits >= VOID_HITS_LEAST, "玩家掉进虚空 " + hits + " 下就死了，比原版快");
         } finally {
             context.getLevel().getServer().getPlayerList().remove(player);
         }
-        context.succeed();
     }
 
     private static Mob person(GameTestHelper context, EntityType<? extends Mob> type) {

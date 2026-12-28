@@ -49,7 +49,7 @@ import net.minecraft.world.phys.Vec3;
  *     或挡路的不在自己到目标的连线上，拆了也近不了，就只绕。dig.breach_to_target 关掉以后，
  *     只有自己被围住（各方向都走不出 {@link #ENCLOSED_RADIUS} 格）才拆，到不了目标的只绕。拆法：沿通往目标的直线找第一列挡路的，只拆这一列（最多 max_blocks_per_column 块）。按「硬度 × 每点硬度瓦数 ÷
  *     双臂爆发」算几下，一下一下挥手、方块裂纹往前走，拆完掉落；拆不了的照旧去绕。基岩这类拆不动的、{@code #meridian_humanoid:escape_protected}、
- *     带方块实体的、流体不拆；这一列有一块不能拆，整列不拆。</li>
+ *     带方块实体的、流体、目标脚下踩着的不拆；这一列有一块不能拆，整列不拆。</li>
  * </ol>
  * 和平难度、mobGriefing 关掉时不拆（照样下船、照样绕）。每只拆完一列歇 per_mob_cooldown_ticks；全服每 tick 最多开始
  * global_budget_per_tick 次拆块。被别的附属捆住的（带 {@link #RESTRAINED_TAG}，如囚禁附属的手铐、拴）不脱困。
@@ -273,6 +273,11 @@ public final class HumanoidEscape {
             return;
         }
         watch.failures = 0;
+        if (HumanoidReach.holding(mob)) {
+            // 对手在高处、上不去，已经退开守着：绕和拆都近不了他。
+            watch.quietUntil = now + config.stuckCacheTicks();
+            return;
+        }
         // 偏出去的点走得到，不等于过得去：同一处绕过一次还卡着，就看该不该拆，不然会一直绕圈。
         boolean detoured = watch.detouredFrom != null
                 && horizontal(here.subtract(watch.detouredFrom)) <= config.detourDistance() + DETOUR_SLACK;
@@ -471,7 +476,7 @@ public final class HumanoidEscape {
                 BlockPos pos = base.above(dy);
                 BlockState state = level.getBlockState(pos);
                 if (!state.getCollisionShape(level, pos).isEmpty()) {
-                    if (!breakable(level, pos, state)) {
+                    if (!breakable(level, pos, state) || underfoot(goal, pos)) {
                         return List.of();
                     }
                     blockers.add(pos);
@@ -483,6 +488,13 @@ public final class HumanoidEscape {
             }
         }
         return List.of();
+    }
+
+    /** 目标正踩在这一列上：拆了它，自己只会钻到他脚底下。 */
+    private static boolean underfoot(LivingEntity goal, BlockPos pos) {
+        var box = goal.getBoundingBox();
+        return pos.getY() < box.minY && pos.getX() < box.maxX && pos.getX() + 1 > box.minX
+                && pos.getZ() < box.maxZ && pos.getZ() + 1 > box.minZ;
     }
 
     static boolean breakable(ServerLevel level, BlockPos pos, BlockState state) {

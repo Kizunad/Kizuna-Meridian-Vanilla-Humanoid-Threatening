@@ -17,7 +17,7 @@ def reproClasses = [
                'HumanoidWayfarerProjectileGameTest', 'HumanoidWayfarerDecisionGameTest',
                'HumanoidWayfarerNaturalAiGameTest', 'HumanoidVindicatorWayfarerGameTest',
                'HumanoidCrossSpeciesGameTest',
-               'HumanoidPillagerRangeGameTest', 'HumanoidEnclosedArenaGameTest', 'HumanoidEscapeGameTest',
+               'HumanoidPillagerRangeGameTest', 'HumanoidEnclosedArenaGameTest', 'HumanoidEscapeGameTest', 'HumanoidReachGameTest',
                'HumanoidBodyCacheGameTest', 'HumanoidEvokerBirthGameTest',
                'HumanoidEvokerGameTest', 'HumanoidAdvancementGameTest',
                'HumanoidFieldNotesGameTest', 'HumanoidCrisisGameTest',
